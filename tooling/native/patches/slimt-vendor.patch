@@ -1,0 +1,273 @@
+diff --git a/slimt/Batcher.cc b/slimt/Batcher.cc
+index 8fc77c612b28d050bfb328a44882b7aa70205d4a..c0d457d0ff8ae60afb97d50d8709e26a94cfae88 100644
+--- a/slimt/Batcher.cc
++++ b/slimt/Batcher.cc
+@@ -140,30 +140,29 @@ Batch Batcher::generate() {
+ }
+ 
+ size_t Batcher::enqueue(const Ptr<Request>& request) {
+-  size_t to_be_translated = 0;
+-  for (size_t i = 0; i < request->size(); i++) {
+-    if (!request->cached(i)) {
++  // Reserve rollback bookkeeping before publishing any segments. Set iterators
++  // remain valid when the vector moves its set objects during growth.
++  using Inserted = std::pair<size_t, std::set<SegmentRef>::iterator>;
++  std::vector<Inserted> inserted;
++  inserted.reserve(request->size());
++  try {
++    for (size_t i = 0; i < request->size(); ++i) {
++      if (request->cached(i)) continue;
+       SegmentRef sentence(i, request);
+-      size_t bucket_id = sentence.size();
+-
+-      // Due to a workaround for pivoting, unless we can discipline the
+-      // vocabulary to get stronger static requirements, it is difficult to
+-      // rework the rest of the components. Instead, we allow dynamic growth
+-      // here. We let std::vector take care of the dynamic growth.
+-      // https://en.cppreference.com/w/cpp/container/vector/resize#Complexity
+-      if (bucket_id >= bucket_.size()) {
+-        bucket_.resize(bucket_id + 1);
++      const size_t bucket_id = sentence.size();
++      if (bucket_id >= bucket_.size()) bucket_.resize(bucket_id + 1);
++      auto result = bucket_[bucket_id].insert(sentence);
++      if (result.second) {
++        inserted.emplace_back(bucket_id, result.first);
++        running_bucket_max_size_ =
++            std::max<size_t>(bucket_id, running_bucket_max_size_);
+       }
+-
+-      bucket_[bucket_id].insert(sentence);
+-      running_bucket_max_size_ =
+-          std::max<size_t>(bucket_id, running_bucket_max_size_);
+-
+-      to_be_translated += 1;
+     }
++  } catch (...) {
++    for (const auto& entry : inserted) bucket_[entry.first].erase(entry.second);
++    throw;
+   }
+-
+-  return to_be_translated;
++  return inserted.size();
+ }
+ 
+ void Batcher::clear() {
+@@ -197,14 +196,16 @@ size_t AggregateBatcher::enqueue(const Ptr<Model>& model,
+   }
+ 
+   Batcher& batcher = query->second;
+-  size_t size = batcher.enqueue(request);
+-  // Only register the model as having pending work when the request actually
+-  // contributed sentences. Otherwise (e.g. fully cache-served request) we'd
+-  // pin the model in queue_ until the next translate happened to sweep it,
+-  // blocking eviction of the model's mmap.
+-  if (size > 0) {
+-    queue_.insert(model);
++  // Allocate the model queue entry before publishing any segments.
++  auto entry = queue_.insert(model);
++  size_t size;
++  try {
++    size = batcher.enqueue(request);
++  } catch (...) {
++    if (entry.second) queue_.erase(entry.first);
++    throw;
+   }
++  if (size == 0 && entry.second) queue_.erase(entry.first);
+   return size;
+ }
+ 
+diff --git a/slimt/Batcher.hh b/slimt/Batcher.hh
+index 64b0af0825158895555f697925975042afc13a6f..f045115d4f629b7181a0c28242a64ac817dd6a35 100644
+--- a/slimt/Batcher.hh
++++ b/slimt/Batcher.hh
+@@ -246,6 +246,7 @@ class Threadsafe {
+     std::unique_lock<std::mutex> lock(mutex_);
+     backend_.clear();
+     enqueued_ = 0;
++    if (active_ == 0) idle_.notify_all();
+   }
+ 
+   void shutdown() {
+@@ -259,17 +260,32 @@ class Threadsafe {
+     std::unique_lock<std::mutex> lock(mutex_);
+     work_.wait(lock, [this]() { return enqueued_ || shutdown_; });
+     auto pack = backend_.generate();
+-    auto batch = std::get<0>(pack);
++    const auto& batch = std::get<0>(pack);
+     assert(!batch.empty() || shutdown_);
+     enqueued_ -= batch.size();
++    if (!batch.empty()) ++active_;
+     return pack;
+   }
+ 
++  void finish_batch() {
++    std::unique_lock<std::mutex> lock(mutex_);
++    assert(active_ > 0);
++    --active_;
++    if (active_ == 0 && enqueued_ == 0) idle_.notify_all();
++  }
++
++  void wait_idle() {
++    std::unique_lock<std::mutex> lock(mutex_);
++    idle_.wait(lock, [this]() { return enqueued_ == 0 && active_ == 0; });
++  }
++
+  private:
+   BatcherType backend_;
+ 
+   // Number of sentences in backend_;
+   size_t enqueued_ = 0;
++  size_t active_ = 0;
++  std::condition_variable idle_;
+ 
+   // Are we shutting down?
+   bool shutdown_ = false;
+diff --git a/slimt/Frontend.cc b/slimt/Frontend.cc
+index 23bfe0dbae094205cd24a3cefac5afa795942397..b44026748df6a5b2e83790296ab03bbce942b53c 100644
+--- a/slimt/Frontend.cc
++++ b/slimt/Frontend.cc
+@@ -280,6 +280,7 @@ Async::Async(const Config &config)
+               std::runtime_error("slimt: translation cancelled")));
+           batch = Batch();
+           model.reset();
++          batcher_.finish_batch();
+           std::tie(batch, model) = batcher_.generate();
+           continue;
+         }
+@@ -305,6 +306,7 @@ Async::Async(const Config &config)
+         // another translate request happens to swap this worker's model.
+         batch = Batch();
+         model.reset();
++        batcher_.finish_batch();
+         std::tie(batch, model) = batcher_.generate();
+       }
+     });
+@@ -337,10 +339,9 @@ Handle Async::translate(const Ptr<Model> &model, std::string source,
+                               /*with_alignment=*/options.alignment,
+                               options.alternatives, options.forced_prefix);
+ 
+-  batcher_.enqueue(model, request);
+-
+   constexpr size_t parts = 1;  // NOLINT
+   Handle handle(request, parts, std::move(future));
++  batcher_.enqueue(model, request);
+   return handle;
+ }
+ 
+@@ -396,10 +397,9 @@ Handle Async::pivot(const Ptr<Model> &first, const Ptr<Model> &second,
+                               std::move(segments), continuation, on_error,
+                               /*with_alignment=*/options.alignment);
+ 
+-  batcher_.enqueue(first, request);
+-
+   constexpr size_t parts = 2;  // NOLINT
+   Handle handle(request, parts, std::move(future));
++  batcher_.enqueue(first, request);
+   return handle;
+ }
+ 
+diff --git a/slimt/Frontend.hh b/slimt/Frontend.hh
+index 1c280b90ec7b616dcb922b713b2db67f50c80759..7b6bb30e4518fb06227d9811942db886632c2e9e 100644
+--- a/slimt/Frontend.hh
++++ b/slimt/Frontend.hh
+@@ -73,6 +73,7 @@ class SLIMT_EXPORT Async {
+   /// translate stops within ~one batch per worker. The pointee must outlive
+   /// the translate call. Reads are relaxed atomic loads.
+   void set_cancel_flag(const void *flag) { cancel_flag_.store(flag); }
++  void wait_idle() { batcher_.wait_idle(); }
+ 
+  private:
+   size_t id() { return id_++; }
+diff --git a/slimt/Transformer.cc b/slimt/Transformer.cc
+index 1aeb9eeec65272d76c509328abf1ad0c53136904..bccbc2c2c0853eb1d1b5f3d474c4492dbb087d75 100644
+--- a/slimt/Transformer.cc
++++ b/slimt/Transformer.cc
+@@ -422,6 +422,7 @@ void topk_inspect_with_words(size_t batch_id, const Vocabulary &vocabulary,
+   fprintf(stderr, "\n");
+ }
+ 
++#ifndef __ANDROID__
+ // --- Decode-time confidence inspection (env-gated) --------------------------
+ // With SLIMT_INSPECT=1 set, print one line per generated target token: the
+ // chosen token and its softmax probability, how many shortlist candidates were
+@@ -505,6 +506,8 @@ void inspect_step(const float *row, size_t stride, MapFn local_to_word,
+   }
+ }
+ 
++#endif  // !__ANDROID__
++
+ }  // namespace
+ 
+ Words greedy_sample(const Tensor &logits, const Vocabulary &vocabulary,
+@@ -516,10 +519,12 @@ Words greedy_sample(const Tensor &logits, const Vocabulary &vocabulary,
+   for (size_t i = 0; i < batch_size; i++) {
+     size_t max_index = argmax(data + i * stride, stride);
+     sampled_words.push_back(max_index);
++#ifndef __ANDROID__
+     if (inspect_cfg().on) {
+       inspect_step(
+           data + i * stride, stride, [](size_t x) { return x; }, vocabulary);
+     }
++#endif
+   }
+   return sampled_words;
+ }
+@@ -535,10 +540,12 @@ Words greedy_sample_from_words(const Tensor &logits,
+     const float *row = data + i * stride;
+     size_t max_index = argmax(row, stride);
+     sampled_words.push_back(words[max_index]);
++#ifndef __ANDROID__
+     if (inspect_cfg().on) {
+       inspect_step(
+           row, stride, [&](size_t x) { return words[x]; }, vocabulary);
+     }
++#endif
+   }
+   return sampled_words;
+ }
+diff --git a/tests/threadsafe_idle_test.cc b/tests/threadsafe_idle_test.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..f699cc803633121fbb68a3a66775f8f8cd1fe89e
+--- /dev/null
++++ b/tests/threadsafe_idle_test.cc
+@@ -0,0 +1,40 @@
++#include "slimt/Batcher.hh"
++#include <cassert>
++#include <chrono>
++#include <future>
++#include <stdexcept>
++#include <tuple>
++
++struct Item {
++  size_t n;
++  bool empty() const { return n == 0; }
++  size_t size() const { return n; }
++};
++struct Backend {
++  size_t pending = 0;
++  size_t enqueue(size_t n) { pending += n; return n; }
++  std::tuple<Item> generate() { --pending; return {Item{1}}; }
++  void clear() { pending = 0; }
++};
++
++int main() {
++  slimt::Threadsafe<Backend> queue;
++  queue.enqueue(2);
++  auto first = queue.generate();
++  auto second = queue.generate();
++  assert(!std::get<0>(first).empty() && !std::get<0>(second).empty());
++  // Simulate a promise settling exceptionally while two batches still own work.
++  std::promise<void> outcome;
++  auto settled = outcome.get_future();
++  outcome.set_exception(std::make_exception_ptr(std::runtime_error("synthetic")));
++  try { settled.get(); assert(false); } catch (const std::runtime_error&) {}
++  auto idle = std::async(std::launch::async, [&] { queue.wait_idle(); });
++  using namespace std::chrono_literals;
++  assert(idle.wait_for(50ms) == std::future_status::timeout);
++  queue.finish_batch();
++  assert(idle.wait_for(50ms) == std::future_status::timeout);
++  queue.finish_batch();
++  assert(idle.wait_for(2s) == std::future_status::ready);
++  idle.get();
++  queue.wait_idle();
++}

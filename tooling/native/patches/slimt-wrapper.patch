@@ -1,0 +1,378 @@
+diff --git a/bindings/slimt_wrapper.cpp b/bindings/slimt_wrapper.cpp
+index dc06c578727e35a1c1fd3a47e1185e2dbcb415df..5c62139bf0fa1e2723da5f92043e5f5fd0806c2e 100644
+--- a/bindings/slimt_wrapper.cpp
++++ b/bindings/slimt_wrapper.cpp
+@@ -27,25 +27,18 @@
+ 
+ // Last error string set by any C entry point that catches a C++ exception.
+ // Per-thread so concurrent translate calls don't clobber each other.
+-static thread_local std::string g_last_error;
++static thread_local char g_last_error[128] = {};
+ 
+ static void record_error(const char* where, const char* what) {
+-    g_last_error.assign(where);
+-    g_last_error.append(": ");
+-    g_last_error.append(what);
++    std::snprintf(g_last_error, sizeof(g_last_error), "%s: %s", where, what);
+     SLIMT_LOG("%s: %s", where, what);
+ }
+ 
+ #define SLIMT_TRY_ENTRY(where) try {
+-#define SLIMT_CATCH_ENTRY(where, on_error_return)                           \
+-    }                                                                       \
+-    catch (const std::exception& _e) {                                      \
+-        record_error(where, _e.what());                                     \
+-        return on_error_return;                                             \
+-    }                                                                       \
+-    catch (...) {                                                           \
+-        record_error(where, "unknown C++ exception");                       \
+-        return on_error_return;                                             \
++#define SLIMT_CATCH_ENTRY(where, on_error_return)                          \
++    } catch (...) {                                                        \
++        record_error(where, "operation failed");                           \
++        return on_error_return;                                            \
+     }
+ 
+ using slimt::AnnotatedText;
+@@ -61,6 +54,14 @@ using slimt::Vocabulary;
+ using slimt::Word;
+ using slimt::Words;
+ 
++struct WrappedService {
++    explicit WrappedService(const Config& config) : decoder(config) {}
++
++    // One caller owns the asynchronous decoder's borrowed cancellation flag.
++    std::mutex call_mutex;
++    Async decoder;
++};
++
+ extern "C" {
+ 
+ struct CTokenAlignment {
+@@ -103,7 +104,7 @@ struct CTranslateOptions {
+ // thread (or empty string if no error). The returned pointer is valid until
+ // the next slimt_* call on this thread.
+ const char* slimt_last_error() {
+-    return g_last_error.c_str();
++    return g_last_error;
+ }
+ 
+ void* slimt_service_new(size_t workers, size_t cache_size) {
+@@ -111,17 +112,15 @@ void* slimt_service_new(size_t workers, size_t cache_size) {
+         Config config;
+         config.workers = workers == 0 ? 1 : workers;
+         config.cache_size = cache_size;
+-        return new Async(config);
++        return new WrappedService(config);
+     SLIMT_CATCH_ENTRY("slimt_service_new", nullptr)
+ }
+ 
+ void slimt_service_delete(void* service_ptr) {
+     try {
+-        delete static_cast<Async*>(service_ptr);
+-    } catch (const std::exception& e) {
+-        record_error("slimt_service_delete", e.what());
++        delete static_cast<WrappedService*>(service_ptr);
+     } catch (...) {
+-        record_error("slimt_service_delete", "unknown C++ exception");
++        record_error("slimt_service_delete", "operation failed");
+     }
+ }
+ 
+@@ -195,10 +194,8 @@ void* slimt_model_new(const char* model_path,
+ void slimt_model_delete(void* model_ptr) {
+     try {
+         delete static_cast<std::shared_ptr<Model>*>(model_ptr);
+-    } catch (const std::exception& e) {
+-        record_error("slimt_model_delete", e.what());
+     } catch (...) {
+-        record_error("slimt_model_delete", "unknown C++ exception");
++        record_error("slimt_model_delete", "operation failed");
+     }
+ }
+ 
+@@ -440,37 +437,38 @@ static std::vector<Response> drain(std::vector<Handle>& handles) {
+     return responses;
+ }
+ 
+-// Truncate a string for logging — keeps the head + tail so we can
+-// reconstruct the failing input from logcat without flooding it.
+-static std::string log_excerpt(const char* s) {
+-    if (!s) return "<null>";
+-    constexpr size_t kHead = 200;
+-    constexpr size_t kTail = 80;
+-    std::string str(s);
+-    if (str.size() <= kHead + kTail + 8) return str;
+-    std::string out;
+-    out.reserve(kHead + kTail + 16);
+-    out.append(str, 0, kHead);
+-    out.append("...[+");
+-    out.append(std::to_string(str.size() - kHead - kTail));
+-    out.append("B]...");
+-    out.append(str, str.size() - kTail, kTail);
+-    return out;
+-}
+-
+ // Invoked once per input sentence as it finishes translating, from a worker
+ // thread (so concurrently for inputs draining in parallel). `completed` is the
+ // number of inputs that just finished — always 1 with the current per-Request
+ // granularity. Must be cheap and non-blocking.
+ typedef void (*slimt_progress_cb)(void* user_data, size_t completed);
+ 
+-// Disarms the service's cancel flag when this object leaves scope, so a
+-// pointer to the caller's (Rust) atomic never outlives the translate call.
+-struct CancelGuard {
+-    Async* service;
+-    ~CancelGuard() { service->set_cancel_flag(nullptr); }
++// Keep the cancellation flag and progress callback alive until all queued
++// requests and active batches have released them, including on exceptions
++// before every submitted request has returned a handle.
++struct CallGuard {
++    CallGuard(WrappedService& service, const void* cancel_flag)
++        : service(service), lock(service.call_mutex) {
++        service.decoder.set_cancel_flag(cancel_flag);
++    }
++
++    ~CallGuard() {
++        service.decoder.wait_idle();
++        service.decoder.set_cancel_flag(nullptr);
++    }
++
++    WrappedService& service;
++    std::unique_lock<std::mutex> lock;
+ };
+ 
++static void record_translation_failure(const char* where, const void* cancel_flag) {
++    if (cancel_flag == nullptr ||
++        __atomic_load_n(static_cast<const unsigned char*>(cancel_flag),
++                        __ATOMIC_RELAXED) == 0) {
++        record_error(where, "translation failed");
++    }
++}
++
+ CTranslation* slimt_service_translate(void* service_ptr,
+                                       void* model_ptr,
+                                       const char* const* inputs,
+@@ -480,11 +478,10 @@ CTranslation* slimt_service_translate(void* service_ptr,
+                                       void* user_data,
+                                       const void* cancel_flag) {
+     try {
+-        auto* service = static_cast<Async*>(service_ptr);
++        auto& service = *static_cast<WrappedService*>(service_ptr);
+         auto& model = *static_cast<std::shared_ptr<Model>*>(model_ptr);
+ 
+-        service->set_cancel_flag(cancel_flag);
+-        CancelGuard cancel_guard{service};
++        CallGuard call_guard(service, cancel_flag);
+ 
+         Options options;
+         options.alignment = want_alignment;
+@@ -504,30 +501,12 @@ CTranslation* slimt_service_translate(void* service_ptr,
+                 };
+             }
+             std::string source(inputs[i] ? inputs[i] : "");
+-            handles.push_back(service->translate(model, std::move(source), options));
++            handles.push_back(service.decoder.translate(model, std::move(source), options));
+         }
+ 
+         return responses_to_c(drain(handles), want_alignment, nullptr, 0, 0.0F);
+-    } catch (const std::exception& e) {
+-        // Cancellation completes every in-flight Request's promise through an
+-        // exception (the only value-less future completion C++ offers), so the
+-        // drain rethrows here as a matter of course. That is not a failure:
+-        // produce no error record and no input dump. The caller detects the
+-        // cancelled run via its own flag and discards the (nullptr) result.
+-        bool cancelled = cancel_flag != nullptr &&
+-                         __atomic_load_n(
+-                             static_cast<const unsigned char*>(cancel_flag),
+-                             __ATOMIC_RELAXED) != 0;
+-        if (cancelled) {
+-            return nullptr;
+-        }
+-        record_error("slimt_service_translate", e.what());
+-        for (size_t i = 0; i < count; ++i) {
+-            SLIMT_LOG("input[%zu]: %s", i, log_excerpt(inputs[i]).c_str());
+-        }
+-        return nullptr;
+     } catch (...) {
+-        record_error("slimt_service_translate", "unknown C++ exception");
++        record_translation_failure("slimt_service_translate", cancel_flag);
+         return nullptr;
+     }
+ }
+@@ -545,11 +524,10 @@ CTranslation* slimt_service_translate_ex(void* service_ptr,
+                                          void* user_data,
+                                          const void* cancel_flag) {
+     try {
+-        auto* service = static_cast<Async*>(service_ptr);
++        auto& service = *static_cast<WrappedService*>(service_ptr);
+         auto& model = *static_cast<std::shared_ptr<Model>*>(model_ptr);
+ 
+-        service->set_cancel_flag(cancel_flag);
+-        CancelGuard cancel_guard{service};
++        CallGuard call_guard(service, cancel_flag);
+ 
+         Options options;
+         options.alignment = opts->want_alignment;
+@@ -570,7 +548,7 @@ CTranslation* slimt_service_translate_ex(void* service_ptr,
+                 };
+             }
+             std::string source(inputs[i] ? inputs[i] : "");
+-            handles.push_back(service->translate(model, std::move(source), options));
++            handles.push_back(service.decoder.translate(model, std::move(source), options));
+         }
+ 
+         const Vocabulary* vocab =
+@@ -578,21 +556,8 @@ CTranslation* slimt_service_translate_ex(void* service_ptr,
+         size_t k = opts->max_alternatives == 0 ? 5 : opts->max_alternatives;
+         return responses_to_c(drain(handles), opts->want_alignment, vocab, k,
+                               opts->gate);
+-    } catch (const std::exception& e) {
+-        bool cancelled = cancel_flag != nullptr &&
+-                         __atomic_load_n(
+-                             static_cast<const unsigned char*>(cancel_flag),
+-                             __ATOMIC_RELAXED) != 0;
+-        if (cancelled) {
+-            return nullptr;
+-        }
+-        record_error("slimt_service_translate_ex", e.what());
+-        for (size_t i = 0; i < count; ++i) {
+-            SLIMT_LOG("input[%zu]: %s", i, log_excerpt(inputs[i]).c_str());
+-        }
+-        return nullptr;
+     } catch (...) {
+-        record_error("slimt_service_translate_ex", "unknown C++ exception");
++        record_translation_failure("slimt_service_translate_ex", cancel_flag);
+         return nullptr;
+     }
+ }
+@@ -611,12 +576,11 @@ CTranslation* slimt_service_steer(void* service_ptr,
+                                   void* user_data,
+                                   const void* cancel_flag) {
+     try {
+-        auto* service = static_cast<Async*>(service_ptr);
++        auto& service = *static_cast<WrappedService*>(service_ptr);
+         auto& model = *static_cast<std::shared_ptr<Model>*>(model_ptr);
+         const Vocabulary& target_vocab = model->target_vocabulary();
+ 
+-        service->set_cancel_flag(cancel_flag);
+-        CancelGuard cancel_guard{service};
++        CallGuard call_guard(service, cancel_flag);
+ 
+         size_t k = opts->max_alternatives == 0 ? 5 : opts->max_alternatives;
+ 
+@@ -636,23 +600,13 @@ CTranslation* slimt_service_steer(void* service_ptr,
+                 };
+             }
+             std::string source(sources[i] ? sources[i] : "");
+-            handles.push_back(service->translate(model, std::move(source), options));
++            handles.push_back(service.decoder.translate(model, std::move(source), options));
+         }
+ 
+         return responses_to_c(drain(handles), opts->want_alignment,
+                               &target_vocab, k, opts->gate);
+-    } catch (const std::exception& e) {
+-        bool cancelled = cancel_flag != nullptr &&
+-                         __atomic_load_n(
+-                             static_cast<const unsigned char*>(cancel_flag),
+-                             __ATOMIC_RELAXED) != 0;
+-        if (cancelled) {
+-            return nullptr;
+-        }
+-        record_error("slimt_service_steer", e.what());
+-        return nullptr;
+     } catch (...) {
+-        record_error("slimt_service_steer", "unknown C++ exception");
++        record_translation_failure("slimt_service_steer", cancel_flag);
+         return nullptr;
+     }
+ }
+@@ -667,12 +621,11 @@ CTranslation* slimt_service_pivot(void* service_ptr,
+                                   void* user_data,
+                                   const void* cancel_flag) {
+     try {
+-        auto* service = static_cast<Async*>(service_ptr);
++        auto& service = *static_cast<WrappedService*>(service_ptr);
+         auto& first = *static_cast<std::shared_ptr<Model>*>(first_model_ptr);
+         auto& second = *static_cast<std::shared_ptr<Model>*>(second_model_ptr);
+ 
+-        service->set_cancel_flag(cancel_flag);
+-        CancelGuard cancel_guard{service};
++        CallGuard call_guard(service, cancel_flag);
+ 
+         Options options;
+         options.alignment = want_alignment;
+@@ -686,22 +639,12 @@ CTranslation* slimt_service_pivot(void* service_ptr,
+         handles.reserve(count);
+         for (size_t i = 0; i < count; ++i) {
+             std::string source(inputs[i] ? inputs[i] : "");
+-            handles.push_back(service->pivot(first, second, std::move(source), options));
++            handles.push_back(service.decoder.pivot(first, second, std::move(source), options));
+         }
+ 
+         return responses_to_c(drain(handles), want_alignment, nullptr, 0, 0.0F);
+-    } catch (const std::exception& e) {
+-        bool cancelled = cancel_flag != nullptr &&
+-                         __atomic_load_n(
+-                             static_cast<const unsigned char*>(cancel_flag),
+-                             __ATOMIC_RELAXED) != 0;
+-        if (cancelled) {
+-            return nullptr;
+-        }
+-        record_error("slimt_service_pivot", e.what());
+-        return nullptr;
+     } catch (...) {
+-        record_error("slimt_service_pivot", "unknown C++ exception");
++        record_translation_failure("slimt_service_pivot", cancel_flag);
+         return nullptr;
+     }
+ }
+diff --git a/tests/cancellation.rs b/tests/cancellation.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..24212deccf0980eba3306f888456894a7ec301ae
+--- /dev/null
++++ b/tests/cancellation.rs
+@@ -0,0 +1,43 @@
++use slimt_sys::{BlockingService, ModelArch, TranslationModel};
++use std::path::PathBuf;
++use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
++
++#[test]
++#[ignore = "host integration requires verified SLIMT_ESEN_DIR model assets"]
++fn cancelled_service_can_be_reused() {
++    let base = PathBuf::from(std::env::var_os("SLIMT_ESEN_DIR").expect("SLIMT_ESEN_DIR required"));
++    let model = TranslationModel::with_arch(
++        &base.join("model.esen.intgemm.alphas.bin"),
++        &base.join("vocab.esen.spm"),
++        &base.join("lex.50.50.esen.s2t.bin"),
++        None,
++        ModelArch::default(),
++    )
++    .expect("load esen model");
++    let service = BlockingService::with_workers(2, 0);
++    let cancelled = AtomicBool::new(true);
++    let callbacks = AtomicUsize::new(0);
++    let input = vec!["Hola mundo."; 32];
++    assert!(
++        service
++            .translate_with_progress(&model, &input, &cancelled, |_| {
++                callbacks.fetch_add(1, Ordering::SeqCst);
++            })
++            .is_none()
++    );
++    let before = callbacks.load(Ordering::SeqCst);
++    std::thread::scope(|threads| {
++        let cancelled_call = threads.spawn(|| {
++            service.translate_with_progress(&model, &input, &cancelled, |_| {
++                callbacks.fetch_add(1, Ordering::SeqCst);
++            })
++        });
++        let fresh_call = threads.spawn(|| {
++            let fresh = AtomicBool::new(false);
++            service.translate_with_progress(&model, &["Hola mundo."], &fresh, |_| {})
++        });
++        assert!(cancelled_call.join().unwrap().is_none());
++        assert_eq!(fresh_call.join().unwrap().unwrap(), ["Hello world."]);
++    });
++    assert_eq!(callbacks.load(Ordering::SeqCst), before);
++}

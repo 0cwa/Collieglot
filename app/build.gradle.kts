@@ -194,6 +194,29 @@ fun cargoTools(root: File) = CargoTools(
 )
 
 val bindingsTools = cargoTools(bindingsRootDir)
+// Cargo's checked-in relative paths need one stable native source location.
+val nativePreparationRoot = layout.projectDirectory.dir("build/verified-native")
+tasks.named<Delete>("clean") { delete(nativePreparationRoot) }
+val nativePreparationManifest = rootProject.file("tooling/native/sources.json")
+val prepareVerifiedNativeSources = tasks.register("prepareVerifiedNativeSources") {
+  group = "build"
+  description = "Materialize and verify the pinned native source trees"
+  inputs.file(nativePreparationManifest)
+  inputs.file(rootProject.file("tooling/native/prepare.py"))
+  inputs.dir(rootProject.file("tooling/native/patches"))
+  outputs.dir(nativePreparationRoot)
+  // Check actual files on every invocation, including when Gradle considers the output current.
+  outputs.upToDateWhen { false }
+  doLast {
+    listOf("translator", "slimt").forEach { name ->
+      exec {
+        workingDir = rootProject.projectDir
+        commandLine("python3", rootProject.file("tooling/native/prepare.py"), nativePreparationManifest,
+          name, nativePreparationRoot.dir(name).asFile)
+      }
+    }
+  }
+}
 val converterRootDir = file("src/main/model-converter")
 val converterTools = cargoTools(converterRootDir)
 val bindgenTools = cargoTools(bindingsBindgenRootDir)
@@ -210,7 +233,18 @@ fun verifyCargoLock(root: File) {
   @Suppress("UNCHECKED_CAST")
   val packages = metadata.getValue("packages") as List<Map<String, Any?>>
   val localDependencies = packages.filter { it["source"] == null && File(it["manifest_path"] as String).parentFile.canonicalFile != root.canonicalFile }
-  check(localDependencies.isEmpty()) { "Local Cargo dependencies are not allowed: ${localDependencies.map { it["name"] }}" }
+  val approved = if (root.canonicalFile == bindingsRootDir.canonicalFile) {
+    val source = nativePreparationRoot.asFile
+    val names = listOf("align", "core", "dictionary", "doc", "gpu", "live", "mucab", "ocr", "pdf", "raster", "render", "tracker", "translate", "transliterate", "tts")
+    (names.associate { "translator-$it" to source.resolve("translator/crates/translator-$it/Cargo.toml").canonicalFile } +
+      mapOf("translator" to source.resolve("translator/Cargo.toml").canonicalFile,
+        "slimt-sys" to source.resolve("slimt/Cargo.toml").canonicalFile))
+  } else emptyMap()
+  check(localDependencies.size == approved.size && localDependencies.all {
+    approved[it["name"] as String] == File(it["manifest_path"] as String).canonicalFile
+  } && localDependencies.map { it["name"] }.toSet().size == approved.size) {
+    "Cargo local dependencies do not match the approved source manifest"
+  }
 }
 
 // Cargo merges configuration from every ancestor and CARGO_HOME. Do not let
@@ -267,12 +301,13 @@ val abiToBindingsTask =
     val taskSuffix = abiToTaskSuffix.getValue(abi)
     tasks.register("buildBindings$taskSuffix") {
       group = "build"
-      dependsOn(checkCargoEnvironment)
+      dependsOn(checkCargoEnvironment, prepareVerifiedNativeSources)
       description = "Build Rust bindings library for $abi"
       inputs.file(bindingsRootDir.resolve("Cargo.toml"))
       inputs.file(bindingsRootDir.resolve("Cargo.lock"))
       inputs.file(bindingsRootDir.resolve(".cargo/config.toml"))
       inputs.dir(bindingsRootDir.resolve("src"))
+      inputs.dir(nativePreparationRoot)
 
       inputs.property("cargoTarget", cargoTarget)
       inputs.property("rustcVersion", bindingsTools.rustc)
