@@ -2,19 +2,35 @@ package dev.davidv.translator.models
 
 import android.content.Context
 
-/** Construct only in the hardened application, without initializing legacy networking. */
+/**
+ * Construct only in the hardened application's default process, without initializing legacy networking.
+ * SEC-02/MD-05 must verify the final merged manifest and all reachable entrypoints preserve this
+ * single-process boundary; this process-local authority does not coordinate separate processes.
+ */
 internal class HardenedModels(context: Context) {
     private val app = context.applicationContext
-    private val policy: ModelPolicy by lazy {
-        app.assets.open("model-policy.json").bufferedReader(Charsets.UTF_8).use { ModelPolicy.parseBundled(it.readText()) }
+    private val privateRoot = app.noBackupFilesDir.canonicalFile
+    private val policyBytes: ByteArray by lazy { app.assets.open("model-policy.json").use { it.readBytes() } }
+    private val policy: ModelPolicy by lazy { ModelPolicy.parseBundled(policyBytes.toString(Charsets.UTF_8)) }
+    private val policyDigest: String by lazy {
+        java.security.MessageDigest.getInstance("SHA-256").digest(policyBytes).joinToString("") { "%02x".format(it.toInt() and 255) }
     }
+    private val generations get() = java.io.File(privateRoot, "model-generations")
+    fun activate(stage: QuarantinedPack, engine: String, cancelled: () -> Boolean = { false }) =
+        ModelGenerationStore.activate(generations, stage, policy, policyDigest, engine, cancelled)
+    fun lease(packId: String, engine: String): ModelGenerationStore.Lease? = ModelGenerationStore.lease(generations, packId, policy, policyDigest, engine)
+    fun rollback(packId: String, engine: String): Boolean = ModelGenerationStore.rollback(generations, packId, policy, policyDigest, engine)
+    fun remove() = ModelGenerationStore.remove(generations)
+    fun collect() = ModelGenerationStore.collect(generations)
+    fun takeCleanupError(): java.io.IOException? = ModelGenerationStore.takeCleanupError(generations)
     companion object { private val gate = AcquisitionGate() }
 
     private fun acquire(packId: String, source: ((() -> Boolean) -> ModelSource), representation: ModelRepresentation, cancelled: () -> Boolean): QuarantinedPack {
+        ModelGenerationStore.startup(generations)
         val pack = policy.resolve(packId)
         val timeout = pack.assets.fold(0L) { total, asset -> total + deadlineMillis(asset.wire.length) }
         return gate.run(timeout, cancelled) { stopped ->
-            ModelQuarantine(java.io.File(app.noBackupFilesDir, "model-quarantine"), stopped)
+            ModelQuarantine(java.io.File(privateRoot, "model-quarantine"), stopped)
                 .acquire(policy, packId, source(stopped), representation)
         }
     }
@@ -32,7 +48,6 @@ internal class HardenedModels(context: Context) {
 
     private fun localFiles(files: Map<String, java.io.File>) = ModelSource { asset, _ ->
         val file = files[asset.role] ?: throw java.io.IOException("missing source for approved role")
-        val privateRoot = app.noBackupFilesDir.canonicalFile
         val sourceRoot = java.io.File(privateRoot, "model-imports")
         if (sourceRoot.absoluteFile != sourceRoot.canonicalFile || file.absoluteFile.parentFile != sourceRoot || file.name == "." || file.name == "..")
             throw java.io.IOException("source must be a direct child of private model-imports")
