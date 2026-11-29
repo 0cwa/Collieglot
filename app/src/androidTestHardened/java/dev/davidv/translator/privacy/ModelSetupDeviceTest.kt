@@ -54,6 +54,7 @@ class StalledDocumentProvider : ContentProvider() {
 class ModelSetupDeviceTest {
   private val app: Context = ApplicationProvider.getApplicationContext()
   private val instrumentation = InstrumentationRegistry.getInstrumentation()
+  private fun pickerFilter() = IntentFilter(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); addDataType("*/*") }
   private fun views(view: View): List<View> = listOf(view) + if (view is ViewGroup) (0 until view.childCount).flatMap { views(view.getChildAt(it)) } else emptyList()
   private fun button(activity: Activity, text: String): Button = views(activity.findViewById(android.R.id.content)).filterIsInstance<Button>().single { it.text.toString() == text }
   private fun status(activity: Activity, text: String) = views(activity.findViewById(android.R.id.content)).filterIsInstance<TextView>().any { it.text.toString().contains(text) }
@@ -68,7 +69,7 @@ class ModelSetupDeviceTest {
   }
 
   @Test fun pickerIsExplicitAndCancellationSurvivesRecreation() {
-    val monitor = instrumentation.addMonitor(IntentFilter(Intent.ACTION_OPEN_DOCUMENT), Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null), true)
+    val monitor = instrumentation.addMonitor(pickerFilter(), Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null), true)
     try {
       ActivityScenario.launch<ModelSetupActivity>(Intent(app, ModelSetupActivity::class.java)).use { scenario ->
         scenario.onActivity { activity ->
@@ -85,6 +86,23 @@ class ModelSetupDeviceTest {
     } finally { instrumentation.removeMonitor(monitor) }
   }
 
+  @Test fun systemPickerCanBeDismissedAfterRecreation() {
+    val monitor = instrumentation.addMonitor(pickerFilter(), null, false)
+    try {
+      ActivityScenario.launch<ModelSetupActivity>(Intent(app, ModelSetupActivity::class.java)).use { scenario ->
+        scenario.onActivity { choose(it) }
+        await("system picker did not launch") { monitor.hits == 1 }
+        scenario.recreate()
+        androidx.test.uiautomator.UiDevice.getInstance(instrumentation).pressBack()
+        await("setup did not resume") {
+          var resumed = false
+          scenario.onActivity { resumed = !it.isFinishing }
+          resumed
+        }
+      }
+    } finally { instrumentation.removeMonitor(monitor) }
+  }
+
   @Test fun setupIsPrivateAndProfileHasNoInternetPermission() {
     val info = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS)
     assertFalse(info.requestedPermissions?.contains("android.permission.INTERNET") == true)
@@ -94,7 +112,7 @@ class ModelSetupDeviceTest {
   @Test fun translationWithoutModelDoesNotOpenSetupOrPicker() {
     val models = HardenedModels(app)
     models.remove()
-    val monitor = instrumentation.addMonitor(IntentFilter(Intent.ACTION_OPEN_DOCUMENT), null, false)
+    val monitor = instrumentation.addMonitor(pickerFilter(), null, false)
     val setupMonitor = instrumentation.addMonitor(ModelSetupActivity::class.java.name, null, false)
     val token = PendingImport.put("Hola mundo")
     try {
@@ -103,7 +121,17 @@ class ModelSetupDeviceTest {
           val id = app.resources.getIdentifier("hardened_translate", "id", app.packageName)
           activity.findViewById<Button>(id).performClick()
         }
-        SystemClock.sleep(1_000)
+        val deadline = SystemClock.elapsedRealtime() + 35_000
+        var missing = false
+        while (!missing && SystemClock.elapsedRealtime() < deadline) {
+          scenario.onActivity { activity ->
+            val statusId = app.resources.getIdentifier("hardened_status", "id", app.packageName)
+            val missingId = app.resources.getIdentifier("hardened_missing_model", "string", app.packageName)
+            missing = activity.findViewById<TextView>(statusId).text.toString() == app.getString(missingId)
+          }
+          if (!missing) SystemClock.sleep(100)
+        }
+        assertTrue("missing-model result not shown", missing)
         assertEquals(0, monitor.hits)
         assertEquals(0, setupMonitor.hits)
         assertNull(models.gatewaySelection())
@@ -122,13 +150,23 @@ class ModelSetupDeviceTest {
           assertTrue(activity.resources.configuration.fontScale >= 1.9f)
           val all = views(activity.findViewById(android.R.id.content))
           val scroll = all.filterIsInstance<android.widget.ScrollView>().single()
+          scroll.isSmoothScrollingEnabled = false
           val id = app.resources.getIdentifier("model_setup_choose", "string", app.packageName)
           val choose = button(activity, app.getString(id))
           assertTrue(choose.text.isNotBlank())
           assertTrue(choose.isEnabled)
-          assertTrue(scroll.isFillViewport || scroll.getChildAt(0).height > 0)
+          assertTrue(scroll.getChildAt(0).height > 0)
+          assertTrue(scroll.requestChildRectangleOnScreen(choose, android.graphics.Rect(0, 0, choose.width, choose.height), true) || choose.getLocalVisibleRect(android.graphics.Rect()))
+          val visible = android.graphics.Rect()
+          assertTrue(choose.getLocalVisibleRect(visible))
+          assertEquals(choose.width, visible.width())
+          assertEquals(choose.height, visible.height())
           scroll.fullScroll(View.FOCUS_DOWN)
-          assertTrue(choose.height > 0)
+          val close = all.filterIsInstance<Button>().last()
+          val closeRect = android.graphics.Rect()
+          assertTrue(close.getLocalVisibleRect(closeRect))
+          assertEquals(close.width, closeRect.width())
+          assertEquals(close.height, closeRect.height())
         }
       }
     } finally { app.resources.updateConfiguration(original, app.resources.displayMetrics) }
@@ -140,7 +178,7 @@ class ModelSetupDeviceTest {
     val uri = Uri.parse("content://org.collieglot.translator.dev.test.stalled/file")
     instrumentation.context.grantUriPermission(app.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
     val result = Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    val monitor = instrumentation.addMonitor(IntentFilter(Intent.ACTION_OPEN_DOCUMENT), Instrumentation.ActivityResult(Activity.RESULT_OK, result), true)
+    val monitor = instrumentation.addMonitor(pickerFilter(), Instrumentation.ActivityResult(Activity.RESULT_OK, result), true)
     val root = File(app.noBackupFilesDir.canonicalFile, "model-imports")
     try {
       val scenario = ActivityScenario.launch<ModelSetupActivity>(Intent(app, ModelSetupActivity::class.java))
@@ -193,7 +231,7 @@ class ModelSetupDeviceTest {
           val uri = Uri.parse("content://org.collieglot.translator.dev.test.stalled/$role")
           instrumentation.context.grantUriPermission(app.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
           val result = Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-          val monitor = instrumentation.addMonitor(IntentFilter(Intent.ACTION_OPEN_DOCUMENT), Instrumentation.ActivityResult(Activity.RESULT_OK, result), true)
+          val monitor = instrumentation.addMonitor(pickerFilter(), Instrumentation.ActivityResult(Activity.RESULT_OK, result), true)
           try {
             scenario.onActivity { choose(it) }
             await("picker result missing for $role") { monitor.hits == 1 }
