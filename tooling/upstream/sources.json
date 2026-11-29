@@ -1,0 +1,439 @@
+{
+  "schema_version": 1,
+  "packet_version": "1.0",
+  "as_of": "2026-11-29",
+  "sources": [
+    {
+      "id": "S-APP",
+      "title": "Reviewed offline-translator source",
+      "url": "https://github.com/DavidVentura/offline-translator/tree/210261853a5d8a35bbceb08e83591a53a1a03756",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "210261853a5d8a35bbceb08e83591a53a1a03756",
+      "supports": [
+        "Master snapshot reviewed; differs from stable"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-STABLE",
+      "title": "Stable v0.8.7 release",
+      "url": "https://github.com/DavidVentura/offline-translator/releases/tag/v0.8.7",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "e7716c6859e3d90b8883c667c1a3cfeef407df08",
+      "supports": [
+        "Latest stable observed; implementation base must be chosen deliberately"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-DISCUSSION",
+      "title": "Collie text translation proposal",
+      "url": "https://github.com/0cwa/collieim-android/discussions/56",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": null,
+      "supports": [
+        "Selected message on-device translation, batching, low-resource phones and priority languages; proposed feature"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-DISCUSSION-REPLY",
+      "title": "Maintainer intent integration direction",
+      "url": "https://github.com/0cwa/collieim-android/discussions/56#discussioncomment-19657484",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": null,
+      "supports": [
+        "Third-party intent direction and app separation; no exact action or implemented Binder contract specified"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-CYCLE",
+      "title": "Current Collie development cycle",
+      "url": "https://github.com/0cwa/collie-release-engineering/blob/3384d407e060ab4fde3b0eadbb8dcc6893ddbd80/docs/DEVELOPMENT-CYCLE.md",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "3384d407e060ab4fde3b0eadbb8dcc6893ddbd80",
+      "supports": [
+        "Real upstream Git merges preserve ancestry; direct source tree"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-ARCHIVE",
+      "title": "Retired Collie composer archive",
+      "url": "https://github.com/0cwa/collie-release-engineering/blob/3384d407e060ab4fde3b0eadbb8dcc6893ddbd80/archive/README.md",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "3384d407e060ab4fde3b0eadbb8dcc6893ddbd80",
+      "supports": [
+        "Composer historical/reproduction role"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-SOFTFORK",
+      "title": "Collie soft-fork maintenance guardrails",
+      "url": "https://github.com/0cwa/collieim-android/blob/462e609cacb270e01059915cfb3836fb5d8b9bd6/docs/SOFT-FORK-ARCHITECTURE.md",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "462e609cacb270e01059915cfb3836fb5d8b9bd6",
+      "supports": [
+        "Small hooks, isolated resources, intentional removals, semantic update review"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-REVIEW",
+      "title": "Collie security review methodology",
+      "url": "https://github.com/0cwa/collieim-android/blob/462e609cacb270e01059915cfb3836fb5d8b9bd6/docs/security/REVIEW-METHODOLOGY.md",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "462e609cacb270e01059915cfb3836fb5d8b9bd6",
+      "supports": [
+        "Evidence provenance, trust domains and falsification; not certification"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-UPSTREAM-HELPER",
+      "title": "Collie upstream merge helper",
+      "url": "https://github.com/0cwa/collieim-android/blob/462e609cacb270e01059915cfb3836fb5d8b9bd6/tooling/upstream/merge-upstream.py",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "462e609cacb270e01059915cfb3836fb5d8b9bd6",
+      "supports": [
+        "Expected commit guard; narrow removal handling; join is migration-only"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-LAYER-CHECK",
+      "title": "Collie actual layer enforcement",
+      "url": "https://github.com/0cwa/collieim-android/blob/462e609cacb270e01059915cfb3836fb5d8b9bd6/tooling/git-hooks/collie_check_layer_trailers.py",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "462e609cacb270e01059915cfb3836fb5d8b9bd6",
+      "supports": [
+        "Ordinary trailer behavior differs from documented convention; upstream parent check strict"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-PREFLIGHT",
+      "title": "Collie advisory soft-fork checks",
+      "url": "https://github.com/0cwa/collieim-android/blob/462e609cacb270e01059915cfb3836fb5d8b9bd6/tooling/ci/preflight.py",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "462e609cacb270e01059915cfb3836fb5d8b9bd6",
+      "supports": [
+        "Hotspot/resource warnings nonblocking"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-SOURCE-ROUTES",
+      "title": "Collie source tracking and attribution",
+      "url": "https://github.com/0cwa/collie-release-engineering/blob/3384d407e060ab4fde3b0eadbb8dcc6893ddbd80/upstreams/README.md",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "3384d407e060ab4fde3b0eadbb8dcc6893ddbd80",
+      "supports": [
+        "Discovery refs versus exact operations/applied history; attribution paragraph and trailers"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-AIDL",
+      "title": "Upstream AIDL service",
+      "url": "https://github.com/DavidVentura/offline-translator/blob/210261853a5d8a35bbceb08e83591a53a1a03756/app/src/main/java/dev/davidv/translator/AidlTranslationService.kt",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "210261853a5d8a35bbceb08e83591a53a1a03756",
+      "supports": [
+        "Translated content log, unbounded asynchronous service design, no proposed caller grant policy"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-INTENTS",
+      "title": "Upstream ProcessTextActivity",
+      "url": "https://github.com/DavidVentura/offline-translator/blob/210261853a5d8a35bbceb08e83591a53a1a03756/app/src/main/java/dev/davidv/translator/ProcessTextActivity.kt",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "210261853a5d8a35bbceb08e83591a53a1a03756",
+      "supports": [
+        "Returning result log and shared URL route"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-SHARED",
+      "title": "Upstream shared-payload parsing",
+      "url": "https://github.com/DavidVentura/offline-translator/blob/210261853a5d8a35bbceb08e83591a53a1a03756/app/src/main/java/dev/davidv/translator/SharedPayload.kt",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "210261853a5d8a35bbceb08e83591a53a1a03756",
+      "supports": [
+        "URL-shaped text recognized separately from literal text"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-MANIFEST",
+      "title": "Upstream Android manifest",
+      "url": "https://github.com/DavidVentura/offline-translator/blob/210261853a5d8a35bbceb08e83591a53a1a03756/app/src/main/AndroidManifest.xml",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "210261853a5d8a35bbceb08e83591a53a1a03756",
+      "supports": [
+        "Exported AIDL, INTERNET and broad feature components; backup configuration"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-INSTALLER",
+      "title": "Upstream Android pack installer",
+      "url": "https://github.com/DavidVentura/offline-translator/blob/210261853a5d8a35bbceb08e83591a53a1a03756/app/src/main/java/dev/davidv/translator/PackInstaller.kt",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "210261853a5d8a35bbceb08e83591a53a1a03756",
+      "supports": [
+        "Download/rename path and progress sizes; proposed verification not present"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-GRADLE",
+      "title": "Upstream Gradle native tasks",
+      "url": "https://github.com/DavidVentura/offline-translator/blob/210261853a5d8a35bbceb08e83591a53a1a03756/app/build.gradle.kts",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "210261853a5d8a35bbceb08e83591a53a1a03756",
+      "supports": [
+        "Three native build roots; lock input and --locked changes needed; current SDK/ABI configuration"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-RUNTIME-LOCK",
+      "title": "Runtime native lock",
+      "url": "https://github.com/DavidVentura/offline-translator/blob/210261853a5d8a35bbceb08e83591a53a1a03756/app/src/main/bindings/Cargo.lock",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "210261853a5d8a35bbceb08e83591a53a1a03756",
+      "supports": [
+        "Exact reviewed master runtime dependency graph"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-CONVERTER-LOCK",
+      "title": "Converter native lock",
+      "url": "https://github.com/DavidVentura/offline-translator/blob/210261853a5d8a35bbceb08e83591a53a1a03756/app/src/main/model-converter/Cargo.lock",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "210261853a5d8a35bbceb08e83591a53a1a03756",
+      "supports": [
+        "Separate reviewed converter dependency graph"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-BINDGEN",
+      "title": "Host binding generator manifest",
+      "url": "https://github.com/DavidVentura/offline-translator/blob/210261853a5d8a35bbceb08e83591a53a1a03756/app/bindings-bindgen/Cargo.toml",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "210261853a5d8a35bbceb08e83591a53a1a03756",
+      "supports": [
+        "Separate host generation Cargo root"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-BINDINGS",
+      "title": "Runtime binding feature manifest",
+      "url": "https://github.com/DavidVentura/offline-translator/blob/210261853a5d8a35bbceb08e83591a53a1a03756/app/src/main/bindings/Cargo.toml",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "210261853a5d8a35bbceb08e83591a53a1a03756",
+      "supports": [
+        "Broad native feature graph and HTML support"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-DOCKER",
+      "title": "Upstream build container",
+      "url": "https://github.com/DavidVentura/offline-translator/blob/210261853a5d8a35bbceb08e83591a53a1a03756/Dockerfile",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "210261853a5d8a35bbceb08e83591a53a1a03756",
+      "supports": [
+        "Build environment needs exact image/input provenance"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-WORKFLOW",
+      "title": "Upstream build workflow",
+      "url": "https://github.com/DavidVentura/offline-translator/blob/210261853a5d8a35bbceb08e83591a53a1a03756/.github/workflows/build.yml",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "210261853a5d8a35bbceb08e83591a53a1a03756",
+      "supports": [
+        "Build/cache workflow source"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-LICENSE",
+      "title": "Upstream application license",
+      "url": "https://github.com/DavidVentura/offline-translator/blob/210261853a5d8a35bbceb08e83591a53a1a03756/LICENSE",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "210261853a5d8a35bbceb08e83591a53a1a03756",
+      "supports": [
+        "Starting source for license and distribution inventory"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-CORE-CATALOG",
+      "title": "Core catalog conversion",
+      "url": "https://github.com/DavidVentura/translator-rs/blob/b0407afbb09501764635576ad568f27260489470/crates/translator-core/src/catalog_wire.rs",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "b0407afbb09501764635576ad568f27260489470",
+      "supports": [
+        "Catalog path fields flow into install planning; validate all operations"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-CORE-INSTALL",
+      "title": "Core installation operations",
+      "url": "https://github.com/DavidVentura/translator-rs/blob/b0407afbb09501764635576ad568f27260489470/src/install.rs",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "b0407afbb09501764635576ad568f27260489470",
+      "supports": [
+        "Path-bearing filesystem mutations and individual file publication"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-SLIMT",
+      "title": "Current native model constructor",
+      "url": "https://github.com/DavidVentura/slimt-sys/blob/06e2c0006e71f66df99ba6409ad3f3e2bbcdcbfe/bindings/slimt_wrapper.cpp",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-11-29",
+      "revision": "06e2c0006e71f66df99ba6409ad3f3e2bbcdcbfe",
+      "supports": [
+        "Constructor uses paths; descriptor isolated-worker loading needs real adapter"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-ANDROID-BINDER",
+      "title": "Android Binder caller identity",
+      "url": "https://developer.android.com/reference/android/os/Binder#getCallingUid()",
+      "kind": "official_documentation",
+      "reviewed_as_of": "2026-11-29",
+      "revision": null,
+      "supports": [
+        "Incoming UID must be captured within transaction; outside caller context returns own UID"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-ANDROID-SERVICE",
+      "title": "Android service process isolation",
+      "url": "https://developer.android.com/guide/topics/manifest/service-element#isolated",
+      "kind": "official_documentation",
+      "reviewed_as_of": "2026-11-29",
+      "revision": null,
+      "supports": [
+        "isolatedProcess has no own permissions; ordinary process name is different mechanism"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-ANDROID-PROCESS-TEXT",
+      "title": "Android Process Text read-only flag",
+      "url": "https://developer.android.com/reference/android/content/Intent#EXTRA_PROCESS_TEXT_READONLY",
+      "kind": "official_documentation",
+      "reviewed_as_of": "2026-11-29",
+      "revision": null,
+      "supports": [
+        "Platform read-only extra; exact supported action contract must be tested"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-ANDROID-SIGNERS",
+      "title": "Android signing certificate queries",
+      "url": "https://developer.android.com/reference/android/content/pm/PackageManager#hasSigningCertificate(java.lang.String,%20byte[],%20int)",
+      "kind": "official_documentation",
+      "reviewed_as_of": "2026-11-29",
+      "revision": null,
+      "supports": [
+        "Signing history APIs and API-level constraints"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-ANDROID-SECURE-WINDOW",
+      "title": "Android secure window flag",
+      "url": "https://developer.android.com/reference/android/view/WindowManager.LayoutParams#FLAG_SECURE",
+      "kind": "official_documentation",
+      "reviewed_as_of": "2026-11-29",
+      "revision": null,
+      "supports": [
+        "Secure display flag behavior"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-ANDROID-LOGS",
+      "title": "Android log information disclosure",
+      "url": "https://developer.android.com/privacy-and-security/risks/log-info-disclosure",
+      "kind": "official_documentation",
+      "reviewed_as_of": "2026-11-29",
+      "revision": null,
+      "supports": [
+        "Sensitive logging risks and removal"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-CARGO-PATCH",
+      "title": "Cargo root-level dependency override rules",
+      "url": "https://doc.rust-lang.org/cargo/reference/overriding-dependencies.html#the-patch-section",
+      "kind": "official_documentation",
+      "reviewed_as_of": "2026-11-29",
+      "revision": null,
+      "supports": [
+        "Dependency patch policy belongs at consuming workspace root"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    },
+    {
+      "id": "S-CARGO-LOCKED",
+      "title": "Cargo locked build behavior",
+      "url": "https://doc.rust-lang.org/cargo/commands/cargo-build.html#manifest-options",
+      "kind": "official_documentation",
+      "reviewed_as_of": "2026-11-29",
+      "revision": null,
+      "supports": [
+        "--locked enforces existing dependency resolution"
+      ],
+      "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
+    }
+  ]
+}

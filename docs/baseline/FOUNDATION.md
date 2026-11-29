@@ -1,0 +1,17 @@
+# Foundation evidence at 2026-11-29
+
+Selected baseline: `210261853a5d8a35bbceb08e83591a53a1a03756` (master). Stable `v0.8.7`, `e7716c6859e3d90b8883c667c1a3cfeef407df08`, is an ancestor. The six subsequent commits include SDK 36 and HTTP service lifecycle changes; choosing master preserves them. This checkout retains ordinary Git history; no namespace migration is proposed. Origin is `0cwa/offline-translator`, upstream is `DavidVentura/offline-translator`. Remote publication and source-access authority are separate decisions; no publication is authorized by this record.
+
+Source inspection confirms translated text logging in `AidlTranslationService.kt:97` and `ProcessTextActivity.kt:84`, and URL routing to `BrowserActivity` at `ProcessTextActivity.kt:132`. These are source findings, not runtime reproductions or claims of exploitation. Packet findings on unrestricted AIDL, model authentication and bounds, optional HTTP, and Cargo task inputs remain to be independently revalidated. HTTP is reported disabled by default with localhost binding; do not infer remote exposure. The bindings lock is a task input; converter and bindgen lock coverage needs review. Three Cargo lockfiles are tracked. Discussion 0cwa/collieim-android #56 is a planned consumer, suggesting third-party intents without an agreed protocol; the actual Collie hook remains pending COL-00.
+
+The repository has a GPL-3.0 license; dependency, model and asset licenses and provenance require a complete inventory before distribution. The supplied source registry records research references, not a completed license audit. Commit signing is configured locally; the integrator reported that the configured signing key was unavailable during cherry-pick. Signing capability remains unverified in this checkout; no key was generated. No production key was generated.
+
+## Baseline build
+
+The local build and artifact observations below do not establish device support or independent reproducibility. A clean rebuild with the prescribed toolchain and further artifact verification remain future work.
+
+### Untouched baseline build observation
+
+On the initially clean `210261853a5d8a35bbceb08e83591a53a1a03756` checkout, `agent-heavy -- env PATH=<sdk-cmake-bin>:<cargo-ndk-bin>:<rust-bin>:$PATH ANDROID_HOME=<sdk> ANDROID_SDK_ROOT=<sdk> ./gradlew --no-daemon assembleRelease` succeeded (57 tasks). The local environment used SDK 36, NDK 28.0.13004108, cargo-ndk 4.1.2 and Rust 1.98.1, not the Dockerfile's Rust 1.88.0. This is not an independent reproducibility result. Recovery required explicit SDK variables, a task-local cargo-ndk and SDK Ninja on PATH; Gradle installed Build-Tools 35 and platform 36 in the T3 SDK during preparation.
+
+The unsigned arm64 APK SHA-256 was `e5183cbb43fbc06e64f10e66bcd2105844801edad34bb09eacff2f58c7d61cf1`; x86_64 was `5bc2b1e4decc39e018a4797a9a54f3a8de9b232f87896bff933a2c0af4c77515`. Both contained `libandroidx.graphics.path.so`, `libbindings.so`, `libc++_shared.so`, `libimage_processing_util_jni.so`, `libjnidispatch.so` and `libmodel_converter.so`. APK badging identified upstream `dev.davidv.translator`, version 0.8.7/322, minimum API 23 and target 36. Observed permissions include Internet, external storage, foreground services, overlay, notifications, boot, camera and flashlight. This baseline is not the hardened profile; build success does not establish any planned security invariant.

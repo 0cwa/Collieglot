@@ -1,0 +1,622 @@
+{
+  "schema_version": 1,
+  "packet_version": "1.0",
+  "as_of": "2026-11-29",
+  "status": "proposed_registry_not_implemented",
+  "path_policy": "All paths are repository-relative or explicitly labeled cross-repository descriptions. FND-04 resolves active translator/native seams and marks future seams pending. COL-00 resolves E-08 exact Collie paths and selected revision before COL-01. Conditional IPC/theme paths are confirmed when their contract is activated. Never use descriptive patterns as an already verified enforcement input.",
+  "seams": [
+    {
+      "id": "E-01",
+      "feature": "text-entry",
+      "owner": "platform",
+      "status": "proposed",
+      "upstream_paths": [
+        "app/src/main/java/dev/davidv/translator/ProcessTextActivity.kt",
+        "app/src/main/java/dev/davidv/translator/SharedPayload.kt",
+        "app/src/main/java/dev/davidv/translator/MainActivity.kt"
+      ],
+      "symbols_to_confirm": [
+        "Observed at the reviewed baseline: ProcessTextActivity.handleIntent/handleShare; MainActivity.handleIntent",
+        "Observed at the reviewed baseline: parseSendIntent and parseSharedText (SharedPayload.kt); future integration and complete reachability require confirmation"
+      ],
+      "implementation_paths": [
+        "app/src/hardened/**/intent/**"
+      ],
+      "contract_version": "1.0",
+      "inputs": [
+        "Allowed action and plain text with both length limits"
+      ],
+      "outputs": [
+        "Read-only protected UI; no translated-text result"
+      ],
+      "authority": [
+        "External activity not trusted by claimed extras"
+      ],
+      "permitted_side_effects": [
+        "Visible UI and bounded session memory"
+      ],
+      "failure_behavior": [
+        "Reject malformed payload; no URL/file escalation; no replacement"
+      ],
+      "invariant_ids": [
+        "S-01",
+        "S-02",
+        "S-07",
+        "S-09"
+      ],
+      "evidence_case_ids": [
+        "AT-02",
+        "AT-08",
+        "AT-13",
+        "AT-18",
+        "AT-14"
+      ],
+      "provenance": {
+        "reviewed_revisions": {
+          "translator_android": "210261853a5d8a35bbceb08e83591a53a1a03756"
+        },
+        "selected_implementation_revisions": null,
+        "introducing_downstream_commit": null
+      },
+      "last_reviewed": {
+        "implementation_revision": null,
+        "evidence": null,
+        "note": "Partial source inspection at translator baseline; see docs/contracts/STATUS.md. Remaining trace and implementation unverified."
+      },
+      "retirement_condition": "Equivalent upstream literal read-only contract passes the same tests.",
+      "resolution_task": "FND-04"
+    },
+    {
+      "id": "E-02",
+      "feature": "admission-execution",
+      "owner": "android_security",
+      "status": "proposed",
+      "upstream_paths": [
+        "app/src/main/java/dev/davidv/translator/TranslationCoordinator.kt",
+        "app/src/main/java/dev/davidv/translator/TranslationService.kt",
+        "app/src/main/java/dev/davidv/translator/browser/TranslatorJsBridge.kt",
+        "app/src/main/bindings/src/http_server.rs",
+        "app/src/main/java/dev/davidv/translator/ui/TranslationSession.kt",
+        "app/src/main/java/dev/davidv/translator/browser/BrowserViewModel.kt",
+        "app/src/main/java/dev/davidv/translator/AidlTranslationService.kt",
+        "app/src/main/java/dev/davidv/translator/DocumentTranslationService.kt",
+        "app/src/main/java/dev/davidv/translator/accessibilityOverlay/TranslatorAccessibilityService.kt",
+        "app/src/main/java/dev/davidv/translator/assistantOverlay/TranslatorVoiceInteractionSession.kt"
+      ],
+      "symbols_to_confirm": [
+        "TranslationCoordinator and TranslationService: preload, text, steer and image routes; ui/TranslationSession invokes the coordinator.",
+        "BrowserViewModel preloads and TranslatorJsBridge translates through TranslationService directly; AIDL, document and overlay services provide additional entrypoints.",
+        "ForeignServerHost::session exposes TranslatorSession to HTTP; enumerate and constrain every route before declaring the gateway unavoidable."
+      ],
+      "implementation_paths": [
+        "app/src/hardened/**/gateway/**",
+        "app/src/hardened/**/scheduler/**"
+      ],
+      "contract_version": "1.0",
+      "inputs": [
+        "Bounded text and allowlisted language IDs; session ownership"
+      ],
+      "outputs": [
+        "At-most-once bounded result or structured error"
+      ],
+      "authority": [
+        "Valid local sensitive session; future verified caller grant"
+      ],
+      "permitted_side_effects": [
+        "Bounded native work only; no acquisition/network"
+      ],
+      "failure_behavior": [
+        "Reject busy/invalid; suppress stale output; occupied native slot remains until actual finish"
+      ],
+      "invariant_ids": [
+        "S-02",
+        "S-05",
+        "S-06",
+        "S-09"
+      ],
+      "evidence_case_ids": [
+        "AT-05",
+        "AT-06",
+        "AT-07",
+        "AT-13"
+      ],
+      "provenance": {
+        "reviewed_revisions": {
+          "translator_android": "210261853a5d8a35bbceb08e83591a53a1a03756"
+        },
+        "selected_implementation_revisions": null,
+        "introducing_downstream_commit": null
+      },
+      "last_reviewed": {
+        "implementation_revision": null,
+        "evidence": null,
+        "note": "Source trace recorded in docs/contracts/STATUS.md; implementation, runtime behavior and complete reachability remain unverified."
+      },
+      "retirement_condition": "Upstream offers equivalent policy-capable scheduler with tested failure semantics.",
+      "resolution_task": "FND-04"
+    },
+    {
+      "id": "E-03",
+      "feature": "verified-engine",
+      "owner": "native_core",
+      "status": "proposed",
+      "upstream_paths": [
+        "app/src/main/bindings/src/uniffi_catalog.rs",
+        "translator-rs model construction and native loader paths",
+        "translator-rs/crates/translator-translate/src/bergamot.rs"
+      ],
+      "symbols_to_confirm": [
+        "CatalogHandle exports warm, text, HTML, alternatives, steer, mixed, image and document operations; TranslatorSession and translator plan feed BergamotEngine.load_model_into_cache.",
+        "BergamotEngine caches SlimtModel by pair; exact Slimt native read lifetime and generation-safe invalidation remain unverified."
+      ],
+      "implementation_paths": [
+        "app/src/hardened/**/engine/**",
+        "focused translator-rs loader adapter"
+      ],
+      "contract_version": "1.0",
+      "inputs": [
+        "Verified generation lease plus allowed route IDs"
+      ],
+      "outputs": [
+        "Local text result; native lifetime accounted"
+      ],
+      "authority": [
+        "Approved policy and private immutable generation"
+      ],
+      "permitted_side_effects": [
+        "Read approved files; bounded native residency"
+      ],
+      "failure_behavior": [
+        "Reject unverified/incompatible; release lease only after native reads stop"
+      ],
+      "invariant_ids": [
+        "S-08",
+        "M-03",
+        "B-01"
+      ],
+      "evidence_case_ids": [
+        "AT-10",
+        "AT-15",
+        "M-E06"
+      ],
+      "provenance": {
+        "reviewed_revisions": {
+          "translator_android": "210261853a5d8a35bbceb08e83591a53a1a03756",
+          "translator_rs": "b0407afbb09501764635576ad568f27260489470",
+          "slimt_sys": "06e2c0006e71f66df99ba6409ad3f3e2bbcdcbfe"
+        },
+        "selected_implementation_revisions": null,
+        "introducing_downstream_commit": null
+      },
+      "last_reviewed": {
+        "implementation_revision": null,
+        "evidence": null,
+        "note": "Source trace recorded in docs/contracts/STATUS.md; implementation, runtime behavior and complete reachability remain unverified."
+      },
+      "retirement_condition": "Upstream loader enforces equivalent verified-generation/lifetime contract.",
+      "resolution_task": "FND-04"
+    },
+    {
+      "id": "E-04",
+      "feature": "model-acquisition",
+      "owner": "models",
+      "status": "proposed",
+      "upstream_paths": [
+        "app/src/main/java/dev/davidv/translator/PackInstaller.kt",
+        "app/src/main/java/dev/davidv/translator/CatalogRepository.kt",
+        "app/src/main/java/dev/davidv/translator/FilePathManager.kt",
+        "translator-rs/src/install.rs",
+        "translator-rs/crates/translator-core/src/catalog_wire.rs"
+      ],
+      "symbols_to_confirm": [
+        "PackInstaller.installPlan stages downloads and calls CatalogRepository.beginInstall and commitInstall; repository also exposes refresh and applyDeletePlan.",
+        "FilePathManager selects base and catalog/data paths; TranslatorSession commit_install stages and validates the install root, moves into place and applies the delete plan; deletion evicts language keys. Verify transactional and concurrency properties during implementation."
+      ],
+      "implementation_paths": [
+        "app/src/hardened/**/models/**",
+        "focused core validated-plan types"
+      ],
+      "contract_version": "1.0",
+      "inputs": [
+        "Approved asset IDs; explicit user install/import action"
+      ],
+      "outputs": [
+        "Complete verified immutable generation"
+      ],
+      "authority": [
+        "Bundled reviewed policy; download host cannot extend trust"
+      ],
+      "permitted_side_effects": [
+        "Explicit approved HTTPS request; private bounded quarantine and atomic activation"
+      ],
+      "failure_behavior": [
+        "Reject all mismatches; preserve prior approved compatible active generation"
+      ],
+      "invariant_ids": [
+        "M-01",
+        "M-02",
+        "M-03",
+        "M-04"
+      ],
+      "evidence_case_ids": [
+        "M-E01",
+        "M-E02",
+        "M-E03",
+        "M-E04",
+        "M-E05",
+        "M-E06",
+        "M-E07"
+      ],
+      "provenance": {
+        "reviewed_revisions": {
+          "translator_android": "210261853a5d8a35bbceb08e83591a53a1a03756",
+          "translator_rs": "b0407afbb09501764635576ad568f27260489470"
+        },
+        "selected_implementation_revisions": null,
+        "introducing_downstream_commit": null
+      },
+      "last_reviewed": {
+        "implementation_revision": null,
+        "evidence": null,
+        "note": "Source trace recorded in docs/contracts/STATUS.md; implementation, runtime behavior and complete reachability remain unverified."
+      },
+      "retirement_condition": "Upstream supplies equivalent authenticated/bounded complete-generation installation with tests.",
+      "resolution_task": "FND-04"
+    },
+    {
+      "id": "E-05",
+      "feature": "profile-platform",
+      "owner": "platform",
+      "status": "proposed",
+      "upstream_paths": [
+        "app/src/main/AndroidManifest.xml",
+        "app/build.gradle.kts",
+        "app/src/main/java/dev/davidv/translator/TranslatorApplication.kt"
+      ],
+      "symbols_to_confirm": [
+        "Observed at the reviewed baseline: TranslatorApplication.onCreate/ensureServicesInitialized/initializeServices",
+        "Observed source manifest and app/build.gradle.kts; future profile integration, merged manifest and routes remain unverified"
+      ],
+      "implementation_paths": [
+        "app/src/hardened/AndroidManifest.xml",
+        "app/src/hardened/**/policy/**"
+      ],
+      "contract_version": "1.0",
+      "inputs": [
+        "Build profile and explicit settings"
+      ],
+      "outputs": [
+        "Minimal reachable component/permission set"
+      ],
+      "authority": [
+        "Reviewed release profile"
+      ],
+      "permitted_side_effects": [
+        "Only documented text/model UI and needed setup services"
+      ],
+      "failure_behavior": [
+        "Unavailable features cannot launch/bind via aliases/boot/internal routes"
+      ],
+      "invariant_ids": [
+        "S-02",
+        "S-03",
+        "S-10",
+        "B-02"
+      ],
+      "evidence_case_ids": [
+        "AT-03",
+        "AT-11"
+      ],
+      "provenance": {
+        "reviewed_revisions": {
+          "translator_android": "210261853a5d8a35bbceb08e83591a53a1a03756"
+        },
+        "selected_implementation_revisions": null,
+        "introducing_downstream_commit": null
+      },
+      "last_reviewed": {
+        "implementation_revision": null,
+        "evidence": null,
+        "note": "Partial source inspection at translator baseline; see docs/contracts/STATUS.md. Remaining trace and implementation unverified."
+      },
+      "retirement_condition": "Upstream text profile matches requirements; product identity difference may remain.",
+      "resolution_task": "FND-04"
+    },
+    {
+      "id": "E-06",
+      "feature": "build-provenance",
+      "owner": "native_build",
+      "status": "proposed",
+      "upstream_paths": [
+        "app/build.gradle.kts",
+        "app/src/main/bindings/Cargo.toml",
+        "app/src/main/bindings/Cargo.lock",
+        "app/src/main/model-converter/Cargo.toml",
+        "app/src/main/model-converter/Cargo.lock",
+        "app/bindings-bindgen/Cargo.toml",
+        "app/bindings-bindgen/Cargo.lock"
+      ],
+      "symbols_to_confirm": [
+        "Observed at the reviewed baseline: app/build.gradle.kts runtime, converter and bindgen Cargo tasks; future integration and resolved graphs remain unverified"
+      ],
+      "implementation_paths": [
+        "tooling/build/**",
+        "minimal Gradle hook integrated by platform; native_build retains technical responsibility and proposes changes through platform"
+      ],
+      "contract_version": "1.0",
+      "inputs": [
+        "Exact sources, locks, toolchain and features"
+      ],
+      "outputs": [
+        "Traceable packaged native artifacts"
+      ],
+      "authority": [
+        "Reviewed source/dependency records"
+      ],
+      "permitted_side_effects": [
+        "Unprivileged build only; privileged signing separate"
+      ],
+      "failure_behavior": [
+        "Fail on unrecorded resolution, stale locks and unsupported overrides"
+      ],
+      "invariant_ids": [
+        "B-01",
+        "B-02",
+        "B-03"
+      ],
+      "evidence_case_ids": [
+        "B-E01",
+        "B-E02"
+      ],
+      "provenance": {
+        "reviewed_revisions": {
+          "translator_android": "210261853a5d8a35bbceb08e83591a53a1a03756"
+        },
+        "selected_implementation_revisions": null,
+        "introducing_downstream_commit": null
+      },
+      "last_reviewed": {
+        "implementation_revision": null,
+        "evidence": null,
+        "note": "Partial source inspection at translator baseline; see docs/contracts/STATUS.md. Remaining trace and implementation unverified."
+      },
+      "retirement_condition": "Upstream build supports equivalent exact-resolution, invalidation and provenance controls.",
+      "resolution_task": "FND-04"
+    },
+    {
+      "id": "E-07",
+      "feature": "privacy-lifetime",
+      "owner": "privacy",
+      "status": "proposed",
+      "upstream_paths": [
+        "app/src/main/java/dev/davidv/translator/AidlTranslationService.kt",
+        "app/src/main/java/dev/davidv/translator/ProcessTextActivity.kt",
+        "app/src/main/java/dev/davidv/translator/TranslationService.kt",
+        "app/src/main/java/dev/davidv/translator/ui/TranslationSession.kt",
+        "app/src/main/java/dev/davidv/translator/FilePathManager.kt",
+        "app/src/main/AndroidManifest.xml",
+        "app/src/main/res/xml/backup_rules.xml",
+        "app/src/main/res/xml/data_extraction_rules.xml"
+      ],
+      "symbols_to_confirm": [
+        "AIDL and ProcessTextActivity logging; TranslationService exception logs and TranslationSession.steer error string require content review.",
+        "TranslationSession resetInput and replaceJob cancel jobs; native completion and retained data lifetime remain unverified.",
+        "Manifest enables backup and references sample rules; merged manifest and actual backup behavior remain unverified."
+      ],
+      "implementation_paths": [
+        "app/src/hardened/**/privacy/**",
+        "app/src/hardened/res/xml/**"
+      ],
+      "contract_version": "1.0",
+      "inputs": [
+        "Sensitive input/output and lifecycle events"
+      ],
+      "outputs": [
+        "Content-free diagnostics and expired memory-owned session"
+      ],
+      "authority": [
+        "Session owner and OS lifecycle"
+      ],
+      "permitted_side_effects": [
+        "Fixed non-sensitive diagnostics; no content persistence"
+      ],
+      "failure_behavior": [
+        "Close/background-expiry/process death cannot restore text; raw errors not logged"
+      ],
+      "invariant_ids": [
+        "S-01",
+        "S-09"
+      ],
+      "evidence_case_ids": [
+        "AT-01",
+        "AT-09"
+      ],
+      "provenance": {
+        "reviewed_revisions": {
+          "translator_android": "210261853a5d8a35bbceb08e83591a53a1a03756"
+        },
+        "selected_implementation_revisions": null,
+        "introducing_downstream_commit": null
+      },
+      "last_reviewed": {
+        "implementation_revision": null,
+        "evidence": null,
+        "note": "Source trace recorded in docs/contracts/STATUS.md; implementation, runtime behavior and complete reachability remain unverified."
+      },
+      "retirement_condition": "Equivalent upstream privacy behavior verified across every retained entrypoint.",
+      "resolution_task": "FND-04"
+    },
+    {
+      "id": "E-08",
+      "feature": "collie-consumer",
+      "owner": "collie_integration",
+      "status": "proposed",
+      "upstream_paths": [
+        "Collie selected-message action/provider setting paths to discover in COL-00"
+      ],
+      "symbols_to_confirm": [
+        "Provider selection, message eligibility, explicit dispatch"
+      ],
+      "implementation_paths": [
+        "Collie dedicated translation adapter and resources"
+      ],
+      "contract_version": "1.0",
+      "inputs": [
+        "One eligible selected message and approved provider"
+      ],
+      "outputs": [
+        "Read-only external screen; later optional inline result"
+      ],
+      "authority": [
+        "User action plus package/signer/component verification"
+      ],
+      "permitted_side_effects": [
+        "Transfer selected text only; preserve original"
+      ],
+      "failure_behavior": [
+        "No dispatch for wrong provider, expired or unsupported ephemeral content"
+      ],
+      "invariant_ids": [
+        "S-01",
+        "S-07",
+        "S-09"
+      ],
+      "evidence_case_ids": [
+        "AT-12",
+        "AT-16"
+      ],
+      "provenance": {
+        "reviewed_revisions": {
+          "collie_android": "462e609cacb270e01059915cfb3836fb5d8b9bd6"
+        },
+        "selected_implementation_revisions": null,
+        "introducing_downstream_commit": null,
+        "note": "Observed source snapshot only. COL-00 selects current Collie implementation baseline and exact hook; do not treat translator SHA as Collie provenance."
+      },
+      "last_reviewed": {
+        "implementation_revision": null,
+        "evidence": null,
+        "note": "Planning review only; confirm actual symbols and implementation during COL-00."
+      },
+      "retirement_condition": "Collie upstream adopts equivalent provider contract; adapter delta removed after equivalence tests.",
+      "resolution_task": "COL-00"
+    },
+    {
+      "id": "E-09",
+      "feature": "optional-background-ipc",
+      "owner": "platform_android_security",
+      "status": "proposed_inactive",
+      "upstream_paths": [
+        "app/src/main/aidl/dev/davidv/translator/ITranslationService.aidl",
+        "app/src/main/java/dev/davidv/translator/AidlTranslationService.kt"
+      ],
+      "symbols_to_confirm": [
+        "New separate service contract; old unrestricted route remains disabled"
+      ],
+      "implementation_paths": [
+        "app/src/hardened/aidl/**",
+        "app/src/hardened/**/ipc/**"
+      ],
+      "contract_version": "1.0",
+      "inputs": [
+        "Bounded text/request IDs and calling UID captured synchronously"
+      ],
+      "outputs": [
+        "Acknowledgement and at-most-once callback/error"
+      ],
+      "authority": [
+        "Approved package/signer grant and per-call UID verification"
+      ],
+      "permitted_side_effects": [
+        "Bounded gateway scheduling only"
+      ],
+      "failure_behavior": [
+        "Reject unauthorized/duplicate/busy; death/revoke/cancel suppress delivery"
+      ],
+      "invariant_ids": [
+        "S-03",
+        "S-04",
+        "S-05",
+        "S-06",
+        "S-09"
+      ],
+      "evidence_case_ids": [
+        "AT-03",
+        "AT-04",
+        "AT-05",
+        "AT-06",
+        "AT-17"
+      ],
+      "provenance": {
+        "reviewed_revisions": {
+          "translator_android": "210261853a5d8a35bbceb08e83591a53a1a03756"
+        },
+        "selected_implementation_revisions": null,
+        "introducing_downstream_commit": null
+      },
+      "last_reviewed": {
+        "implementation_revision": null,
+        "evidence": null,
+        "note": "Planning review only; confirm actual symbols and implementation during FND-04."
+      },
+      "retirement_condition": "Upstream/consumer contract provides equivalent approved identity and lifecycle semantics.",
+      "resolution_task": "FND-04"
+    },
+    {
+      "id": "E-10",
+      "feature": "presentation-theme",
+      "owner": "product_ui",
+      "status": "proposed_inactive",
+      "upstream_paths": [
+        "Existing theme application root and resources to confirm"
+      ],
+      "symbols_to_confirm": [
+        "Theme provider/composition root"
+      ],
+      "implementation_paths": [
+        "app/src/hardened/**/ui/theme/**",
+        "app/src/hardened/res/values*/hardening_*"
+      ],
+      "contract_version": "1.0",
+      "inputs": [
+        "Semantic theme tokens and appearance preferences"
+      ],
+      "outputs": [
+        "Accessible visual styles"
+      ],
+      "authority": [
+        "User appearance preference only"
+      ],
+      "permitted_side_effects": [
+        "Appearance preference persistence; no message persistence"
+      ],
+      "failure_behavior": [
+        "Readable defaults on unsupported mode; security settings unaffected"
+      ],
+      "invariant_ids": [
+        "S-01",
+        "S-07",
+        "S-09",
+        "U-02"
+      ],
+      "evidence_case_ids": [
+        "AT-08",
+        "AT-09"
+      ],
+      "provenance": {
+        "reviewed_revisions": {
+          "translator_android": "210261853a5d8a35bbceb08e83591a53a1a03756"
+        },
+        "selected_implementation_revisions": null,
+        "introducing_downstream_commit": null
+      },
+      "last_reviewed": {
+        "implementation_revision": null,
+        "evidence": null,
+        "note": "Planning review only; confirm actual symbols and implementation during FND-04."
+      },
+      "retirement_condition": "Upstream supports required tokens/profile styling without downstream duplicated screens.",
+      "resolution_task": "FND-04"
+    }
+  ]
+}
