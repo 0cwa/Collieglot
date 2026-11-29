@@ -34,6 +34,7 @@ def check(root=ROOT):
         assert safe(path) and path not in seen and entry.get('reason'), 'invalid removal'
         seen.add(path)
         assert re.fullmatch('[0-9a-f]{40}', commit), 'invalid removal commit'
+        assert subprocess.run(['git', '-C', str(root), 'merge-base', '--is-ancestor', commit, 'HEAD']).returncode == 0, 'removal commit is not in history'
         status = subprocess.check_output(['git', '-C', str(root), 'diff-tree', '--root', '--no-commit-id', '--name-status', '-r', commit], text=True).splitlines()
         assert 'D\t' + path in status, 'removal is not backed by history'
     layers = tomllib.loads((root / 'tooling/layers.toml').read_text())
@@ -45,7 +46,7 @@ def check(root=ROOT):
         assert set(layer['depends_on']) <= ids and layer['id'] not in layer['depends_on'], 'unknown dependency'
         for path in layer['paths']:
             assert safe(path), 'unsafe path'
-            assert not any(path.startswith(p) or p.startswith(path) for p in owned), 'overlapping ownership'
+            assert not any(path == p or path.startswith(p + '/') or p.startswith(path + '/') for p in owned), 'overlapping ownership'
             owned.append(path)
     def visit(node, stack):
         assert node not in stack, 'dependency cycle'

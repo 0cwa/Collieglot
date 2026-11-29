@@ -4,3 +4,8 @@ schema_version = 1
 id = "foundations"
 paths = ["tooling/ci", "tooling/upstream", "docs/development"]
 depends_on = []
+
+[[layer]]
+id = "platform"
+paths = []
+depends_on = []
