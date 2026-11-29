@@ -1,0 +1,61 @@
+package dev.davidv.translator.models
+
+import android.content.Context
+
+/** Construct only in the hardened application, without initializing legacy networking. */
+internal class HardenedModels(context: Context) {
+    private val app = context.applicationContext
+    private val policy: ModelPolicy by lazy {
+        app.assets.open("model-policy.json").bufferedReader(Charsets.UTF_8).use { ModelPolicy.parseBundled(it.readText()) }
+    }
+    companion object { private val gate = AcquisitionGate() }
+
+    private fun acquire(packId: String, source: ((() -> Boolean) -> ModelSource), representation: ModelRepresentation, cancelled: () -> Boolean): QuarantinedPack {
+        val pack = policy.resolve(packId)
+        val timeout = pack.assets.fold(0L) { total, asset -> total + deadlineMillis(asset.wire.length) }
+        return gate.run(timeout, cancelled) { stopped ->
+            ModelQuarantine(java.io.File(app.noBackupFilesDir, "model-quarantine"), stopped)
+                .acquire(policy, packId, source(stopped), representation)
+        }
+    }
+
+    fun download(packId: String, cancelled: () -> Boolean = { false }): QuarantinedPack =
+        acquire(packId, { HttpsModelSource(it) }, ModelRepresentation.WIRE, cancelled)
+
+    /** Files must be locally owned, regular files. The bytes must match the approved wire representation. */
+    fun importWire(packId: String, files: Map<String, java.io.File>, cancelled: () -> Boolean = { false }): QuarantinedPack =
+        acquire(packId, { localFiles(files) }, ModelRepresentation.WIRE, cancelled)
+
+    /** A legacy file is accepted only as the exact approved decoded representation for its role. */
+    fun copyLegacy(packId: String, files: Map<String, java.io.File>, cancelled: () -> Boolean = { false }): QuarantinedPack =
+        acquire(packId, { localFiles(files) }, ModelRepresentation.INSTALLED_LEGACY, cancelled)
+
+    private fun localFiles(files: Map<String, java.io.File>) = ModelSource { asset, _ ->
+        val file = files[asset.role] ?: throw java.io.IOException("missing source for approved role")
+        val privateRoot = app.noBackupFilesDir.canonicalFile
+        val sourceRoot = java.io.File(privateRoot, "model-imports")
+        if (sourceRoot.absoluteFile != sourceRoot.canonicalFile || file.absoluteFile.parentFile != sourceRoot || file.name == "." || file.name == "..")
+            throw java.io.IOException("source must be a direct child of private model-imports")
+        val fd = android.system.Os.open(file.absolutePath, android.system.OsConstants.O_RDONLY or android.system.OsConstants.O_NOFOLLOW or android.system.OsConstants.O_NONBLOCK or android.system.OsConstants.O_CLOEXEC, 0)
+        try {
+            if (!android.system.OsConstants.S_ISREG(android.system.Os.fstat(fd).st_mode))
+                throw java.io.IOException("source must be a regular file")
+            object : java.io.FilterInputStream(java.io.FileInputStream(fd)) {
+                private var closed = false
+                override fun close() {
+                    if (closed) return
+                    closed = true
+                    var failure: Throwable? = null
+                    try { super.close() } catch (error: Throwable) { failure = error }
+                    try { android.system.Os.close(fd) } catch (error: Throwable) {
+                        if (failure == null) failure = error else failure.addSuppressed(error)
+                    }
+                    if (failure != null) throw failure
+                }
+            }
+        } catch (failure: Throwable) {
+            try { android.system.Os.close(fd) } catch (closeFailure: Throwable) { failure.addSuppressed(closeFailure) }
+            throw failure
+        }
+    }
+}
