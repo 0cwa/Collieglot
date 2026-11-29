@@ -1,0 +1,26 @@
+{
+  "translator": {
+    "url": "https://github.com/DavidVentura/translator-rs.git",
+    "commit": "b0407afbb09501764635576ad568f27260489470",
+    "tree": "03f4f41cabeab4a1942fbd904fdcf1976121a08f",
+    "patch": "patches/md03.patch",
+    "patch_sha256": "24068054654726ad118ae3129efc6370d10516b311d89381c333161545e6c548",
+    "result_tree": "b054e1edc36d37f904d34d410aac88532fd5531a",
+    "gitlinks": {}
+  },
+  "slimt": {
+    "url": "https://github.com/DavidVentura/slimt-sys.git",
+    "commit": "06e2c0006e71f66df99ba6409ad3f3e2bbcdcbfe",
+    "tree": "5a2c7829130dadb742fd2df05e24f875bd043497",
+    "patch": "patches/slimt-wrapper.patch",
+    "patch_sha256": "6c26f519c7a0814968e12c92ea58adc67867b5a7a203074b97b7abac40cdd78b",
+    "result_tree": "6ea81816034a87a4a558cf7b48b39fe7d2e1255e",
+    "gitlinks": {
+      "vendor/slimt": {"url":"https://github.com/DavidVentura/slimt.git","commit":"fdc0f98706b193bf17cb419f2fe08bf1d9913607","tree":"16b96110d93994837b7da77168dd6830498ae2ce","patch":"patches/slimt-vendor.patch","patch_sha256":"401eebb42f7a32fe8141ad549f8cd7b26f1ef3977a275c03250537b2fab6c1b0","result_tree":"298838c714943b6347b84aa4fbb206f59e433cb2"},
+      "vendor/slimt/3rd-party/ruy": {"url":"https://github.com/google/ruy","commit":"c04e5e52ae6b144f74ac032652e3c538bda15c9b","tree":"8de52da38421cc048a34a5c5644a1fe5fc128062"},
+      "vendor/slimt/3rd-party/ruy/third_party/cpuinfo": {"url":"https://github.com/pytorch/cpuinfo","commit":"082deffc80ce517f81dc2f3aebe6ba671fcd09c9","tree":"617a393e4a650cd77a8e70bf781e29302d6ac9e4"},
+      "vendor/slimt/3rd-party/ruy/third_party/googletest": {"url":"https://github.com/google/googletest","commit":"6c58c11d5497b6ee1df3cb400ce30deb72fc28c0","tree":"2a03386a7ca40b472ff826be4868eb31aba7491f"},
+      "vendor/slimt/3rd-party/sentencepiece": {"url":"https://github.com/browsermt/sentencepiece.git","commit":"8cbdf13794284c30877936f91c6f31e2c1d5aef7","tree":"40d00b73e91bb0b9d82e1617ed9104df1af5a5fc"}
+    }
+  }
+}

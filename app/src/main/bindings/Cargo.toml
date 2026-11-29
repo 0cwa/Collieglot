@@ -45,16 +45,14 @@ jni = { version = "0.21", default-features = false }
 
 [dependencies.translator]
 default-features = false
-git = "https://github.com/DavidVentura/translator-rs.git"
-rev = "b0407afbb09501764635576ad568f27260489470"
-# path = "/home/david/git/translator-rs"
+path = "../../../build/verified-native/translator"
 features = ["uniffi", "html"]
+
+[patch."https://github.com/DavidVentura/slimt-sys"]
+slimt-sys = { path = "../../../build/verified-native/slimt" }
 
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = { version = "0.14", default-features = false }
-
-# [patch."https://github.com/DavidVentura/slimt-sys"]
-# slimt-sys = { path = "/home/david/git/slimt-sys" }
 
 # [patch."https://github.com/DavidVentura/piper-rs"]
 # piper-rs = { path = "/home/david/git/piper-rs" }
