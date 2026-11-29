@@ -23,6 +23,10 @@ fun interface TranslationEngine {
     ): String = translate(text, source, target, snapshot)
 }
 
+/** Fixed, content-free failure for a selected generation that is no longer available. */
+class SelectedModelUnavailable : Exception()
+class SelectedLanguageUnsupported : Exception()
+
 /** Supplies cancellation to one engine call. An engine hook must be request-owned and non-blocking. */
 class EngineCancellation internal constructor() {
     @Volatile var isCancelled: Boolean = false
@@ -209,6 +213,10 @@ class BoundedTranslationScheduler(
             val result = if (!claimed) null else try {
                 val text = engine.translate(work.text, work.source, work.target, work.snapshot, work.cancellation)
                 TranslationPolicy.output(text)?.let { Outcome.Failure(it) } ?: Outcome.Success(text, work.accepted)
+            } catch (_: SelectedModelUnavailable) {
+                Outcome.Failure(TranslationError.MODEL_NOT_INSTALLED)
+            } catch (_: SelectedLanguageUnsupported) {
+                Outcome.Failure(TranslationError.UNSUPPORTED_LANGUAGE)
             } catch (_: Throwable) {
                 Outcome.Failure(TranslationError.ENGINE_UNAVAILABLE)
             } finally {
@@ -267,5 +275,16 @@ class BoundedTranslationScheduler(
         worker.shutdown()
         delivery.shutdown()
         dispatchCancellation(notify)
+    }
+
+    /** Wait for the native worker, including cancelled calls, to actually return. */
+    internal fun awaitWorker() {
+        var interrupted = false
+        try {
+            while (true) {
+                try { if (worker.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS)) return }
+                catch (_: InterruptedException) { interrupted = true }
+            }
+        } finally { if (interrupted) Thread.currentThread().interrupt() }
     }
 }

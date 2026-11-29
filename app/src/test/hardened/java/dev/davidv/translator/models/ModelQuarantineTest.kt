@@ -9,6 +9,88 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ModelQuarantineTest {
+    @Test fun selectedLeaseStopsDuringChunkedVerification() {
+        val root = kotlin.io.path.createTempDirectory("generation-hash-cancel").toFile()
+        val store = File(root, "store"); val data = ByteArray(200_000) { (it % 251).toByte() }; val wire = gzip(data)
+        val p = policy(wire, data); val id = "mozilla-base-memory-es-en"; val digest = "a".repeat(64); val engine = p.resolve(id).engine
+        try {
+            val stage = ModelQuarantine(File(root, "quarantine"), usableSpace = { Long.MAX_VALUE })
+                .acquire(p, id, ModelSource { _, _ -> ByteArrayInputStream(wire) })
+            ModelGenerationStore.activate(store, stage, p, digest, engine)
+            val selected = ModelGenerationStore.selection(store)!!
+            var checks = 0
+            val failure = runCatching { ModelGenerationStore.leaseExpected(store, id, p, digest, engine, selected) { ++checks >= 4 } }.exceptionOrNull()
+            assertTrue(failure is java.util.concurrent.CancellationException)
+            assertEquals(4, checks)
+            ModelGenerationStore.remove(store)
+            assertFalse(File(store, selected.generation).exists())
+        } finally { root.deleteRecursively() }
+    }
+    @Test fun selectionDoesNotWaitForInstallerAndCancelledLeaseStopsAfterLock() {
+        val root = kotlin.io.path.createTempDirectory("generation-lock").toFile()
+        val store = File(root, "store"); val data = "fixture".toByteArray(); val wire = gzip(data)
+        val p = policy(wire, data); val id = "mozilla-base-memory-es-en"; val digest = "a".repeat(64); val engine = p.resolve(id).engine
+        fun stage() = ModelQuarantine(File(root, "quarantine"), usableSpace = { Long.MAX_VALUE })
+            .acquire(p, id, ModelSource { _, _ -> ByteArrayInputStream(wire) })
+        val entered = java.util.concurrent.CountDownLatch(1); val release = java.util.concurrent.CountDownLatch(1)
+        val executor = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            ModelGenerationStore.activate(store, stage(), p, digest, engine)
+            val first = ModelGenerationStore.selection(store)!!
+            val next = stage()
+            ModelGenerationStore.publishFault = { if (it == "record") { entered.countDown(); release.await() } }
+            val installing = executor.submit { ModelGenerationStore.activate(store, next, p, digest, engine) }
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(first, executor.submit<ModelGenerationStore.Selection?> { ModelGenerationStore.selection(store) }.get(5, java.util.concurrent.TimeUnit.SECONDS))
+            val waiting = executor.submit<Boolean> {
+                runCatching { ModelGenerationStore.leaseExpected(store, id, p, digest, engine, first) { true } }
+                    .exceptionOrNull() is java.util.concurrent.CancellationException
+            }
+            release.countDown()
+            installing.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue(waiting.get(5, java.util.concurrent.TimeUnit.SECONDS))
+        } finally { release.countDown(); executor.shutdownNow(); ModelGenerationStore.publishFault = {}; root.deleteRecursively() }
+    }
+    @Test fun selectedGenerationCannotChangeBeforeLeaseAndOldLeaseSurvives() {
+        val root = kotlin.io.path.createTempDirectory("generation-selection").toFile()
+        val store = File(root, "store"); val data = "fixture".toByteArray(); val wire = gzip(data)
+        val p = policy(wire, data); val id = "mozilla-base-memory-es-en"; val digest = "a".repeat(64); val engine = p.resolve(id).engine
+        fun stage() = ModelQuarantine(File(root, "quarantine"), usableSpace = { Long.MAX_VALUE })
+            .acquire(p, id, ModelSource { _, _ -> ByteArrayInputStream(wire) })
+        try {
+            ModelGenerationStore.activate(store, stage(), p, digest, engine)
+            val first = ModelGenerationStore.selection(store)!!
+            val old = ModelGenerationStore.leaseExpected(store, id, p, digest, engine, first) { false }!!
+            ModelGenerationStore.activate(store, stage(), p, digest, engine)
+            val second = ModelGenerationStore.selection(store)!!
+            assertNotEquals(first, second)
+            assertNull(ModelGenerationStore.leaseExpected(store, id, p, digest, engine, first) { false })
+            assertArrayEquals(data, old.file("model").readBytes())
+            assertTrue(ModelGenerationStore.rollback(store, id, p, digest, engine))
+            assertEquals(first, ModelGenerationStore.selection(store))
+            ModelGenerationStore.remove(store)
+            assertNull(ModelGenerationStore.selection(store))
+            assertArrayEquals(data, old.file("model").readBytes())
+            old.close()
+        } finally { root.deleteRecursively() }
+    }
+    @Test fun startupSeedsSelectionFromExistingRecord() {
+        val root = kotlin.io.path.createTempDirectory("generation-restart").toFile()
+        val firstRoot = File(root, "first"); val restartedRoot = File(root, "restarted")
+        val data = "fixture".toByteArray(); val wire = gzip(data); val p = policy(wire, data)
+        val id = "mozilla-base-memory-es-en"; val digest = "a".repeat(64); val engine = p.resolve(id).engine
+        try {
+            val stage = ModelQuarantine(File(root, "quarantine"), usableSpace = { Long.MAX_VALUE })
+                .acquire(p, id, ModelSource { _, _ -> ByteArrayInputStream(wire) })
+            ModelGenerationStore.activate(firstRoot, stage, p, digest, engine)
+            val before = ModelGenerationStore.selection(firstRoot)!!
+            assertTrue(firstRoot.renameTo(restartedRoot))
+            assertNull(ModelGenerationStore.selection(restartedRoot))
+            ModelGenerationStore.startup(restartedRoot)
+            assertEquals(before, ModelGenerationStore.selection(restartedRoot))
+            ModelGenerationStore.leaseExpected(restartedRoot, id, p, digest, engine, before) { false }!!.close()
+        } finally { root.deleteRecursively() }
+    }
     @Test fun automaticCollectionAndCleanupFailureAreSeparateFromCommit() {
         val root = kotlin.io.path.createTempDirectory("generation-gc").toFile()
         val store = File(root, "store").apply { mkdir() }
@@ -185,8 +267,8 @@ class ModelQuarantineTest {
         } finally { root.deleteRecursively() }
     }
     private fun hash(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it.toInt() and 255) }
-    private fun gzip(b: ByteArray) = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(b) } }.toByteArray()
-    private fun policy(wire: ByteArray, installed: ByteArray, encoding: String = "gzip"): ModelPolicy {
+    internal fun gzip(b: ByteArray) = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(b) } }.toByteArray()
+    internal fun policy(wire: ByteArray, installed: ByteArray, encoding: String = "gzip"): ModelPolicy {
         val original = File("app/src/hardened/assets/model-policy.json").readText()
         val item = Regex("\\{\\s*\"id\": \"mozilla-esen-model\".*?\"provenance\": \"mozilla-archive-e7957fc\"\\s*}", RegexOption.DOT_MATCHES_ALL).find(original)!!.value
         fun asset(id: String, role: String) = item.replace("mozilla-esen-model", id).replace("\"role\": \"model\"", "\"role\": \"$role\"")

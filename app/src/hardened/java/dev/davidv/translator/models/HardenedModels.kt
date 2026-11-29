@@ -20,6 +20,20 @@ internal class HardenedModels(context: Context) {
         java.security.MessageDigest.getInstance("SHA-256").digest(policyBytes).joinToString("") { "%02x".format(it.toInt() and 255) }
     }
     private val generations get() = java.io.File(privateRoot, "model-generations")
+    /** Call off the main thread before publishing a gateway to callers. */
+    internal fun initializeGateway() {
+        val pack = policy.resolve(GATEWAY_PACK)
+        check(pack.source == "es" && pack.target == "en" && pack.engine == GATEWAY_ENGINE)
+        policyDigest // Resolve bundled policy identity before nonblocking submission.
+        ModelGenerationStore.startup(generations)
+    }
+
+    internal fun gatewaySelection(): ModelGenerationStore.Selection? =
+        ModelGenerationStore.selection(generations)?.takeIf { it.packId == GATEWAY_PACK && it.policyDigest == policyDigest }
+
+    internal fun gatewayLease(selection: ModelGenerationStore.Selection, cancelled: () -> Boolean): ModelGenerationStore.Lease? =
+        ModelGenerationStore.leaseExpected(generations, GATEWAY_PACK, policy, policyDigest, GATEWAY_ENGINE, selection, cancelled)
+
     fun activate(stage: QuarantinedPack, engine: String, cancelled: () -> Boolean = { false }) =
         ModelGenerationStore.activate(generations, stage, policy, policyDigest, engine, cancelled)
     fun lease(packId: String, engine: String): ModelGenerationStore.Lease? = ModelGenerationStore.lease(generations, packId, policy, policyDigest, engine)
@@ -27,7 +41,11 @@ internal class HardenedModels(context: Context) {
     fun remove() = ModelGenerationStore.remove(generations)
     fun collect() = ModelGenerationStore.collect(generations)
     fun takeCleanupError(): java.io.IOException? = ModelGenerationStore.takeCleanupError(generations)
-    companion object { private val gate = AcquisitionGate() }
+    companion object {
+        internal const val GATEWAY_PACK = "mozilla-base-memory-es-en"
+        internal const val GATEWAY_ENGINE = "slimt-intgemm-alpha-v1"
+        private val gate = AcquisitionGate()
+    }
 
     private fun acquire(packId: String, source: ((() -> Boolean) -> ModelSource), representation: ModelRepresentation, cancelled: () -> Boolean): QuarantinedPack {
         ModelGenerationStore.startup(generations)

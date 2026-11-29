@@ -13,7 +13,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VerifiedEngineTest {
-    private fun fixture(block: (File, ModelGenerationStore.Lease, File) -> Unit) {
+    internal fun fixture(block: (File, ModelGenerationStore.Lease, File) -> Unit) {
         val root = kotlin.io.path.createTempDirectory("verified-engine").toFile()
         val bytes = "fixture".toByteArray()
         val wire = ByteArrayOutputStream().also { GZIPOutputStream(it).use { gz -> gz.write(bytes) } }.toByteArray()
@@ -59,12 +59,16 @@ class VerifiedEngineTest {
     @Test fun provenLoadFailureReleasesButUnknownFailureRetains() {
         fixture { store, lease, model ->
             ModelGenerationStore.remove(store)
-            assertEquals(EngineFailure.LOAD, (runCatching { VerifiedEngine.load(lease, VerifiedNativeLoader { _ -> throw NativeLoadRejected() }) }.exceptionOrNull() as EngineException).failure)
+            val failure = runCatching { VerifiedEngine.load(lease, VerifiedNativeLoader { _ -> throw NativeLoadRejected() }) }.exceptionOrNull() as EngineException
+            assertEquals(EngineFailure.LOAD, failure.failure)
+            assertFalse(failure.ownershipUncertain)
             assertFalse(model.exists())
         }
         fixture { store, lease, model ->
             ModelGenerationStore.remove(store)
-            assertEquals(EngineFailure.LOAD, (runCatching { VerifiedEngine.load(lease, VerifiedNativeLoader { _ -> error("private path") }) }.exceptionOrNull() as EngineException).failure)
+            val failure = runCatching { VerifiedEngine.load(lease, VerifiedNativeLoader { _ -> error("private path") }) }.exceptionOrNull() as EngineException
+            assertEquals(EngineFailure.LOAD, failure.failure)
+            assertTrue(failure.ownershipUncertain)
             assertTrue(model.exists())
             lease.close()
         }
