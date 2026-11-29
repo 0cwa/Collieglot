@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "packs": [
+    {
+      "id": "mozilla-base-memory-es-en",
+      "source": "es",
+      "target": "en",
+      "engine": "slimt-intgemm-alpha-v1",
+      "assets": [
+        {
+          "id": "mozilla-esen-model",
+          "role": "model",
+          "encoding": "gzip",
+          "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/es-en/retrain_hr_HbNjJ60BTwmVTbhfFxuduA/exported/model.esen.intgemm.alphas.bin.gz?generation=1763760395081224",
+          "wire": {
+            "sha256": "54247f1e057180bca1d404dfd5c12836f65bc96cef7af98e59e55acb8bd093b1",
+            "length": 23288494
+          },
+          "installed": {
+            "sha256": "4aed7734152ae0045d1a69ae49c86cfda18f53c61f90e95e1d1de1c7c7c3b033",
+            "length": 31561787
+          },
+          "license": "MPL-2.0",
+          "provenance": "mozilla-archive-e7957fc"
+        },
+        {
+          "id": "mozilla-esen-shortlist",
+          "role": "shortlist",
+          "encoding": "gzip",
+          "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/es-en/retrain_hr_HbNjJ60BTwmVTbhfFxuduA/exported/lex.50.50.esen.s2t.bin.gz?generation=1763760390188514",
+          "wire": {
+            "sha256": "3d7856bfa3b12804bdc80f12fd828fd9062c462113ab73fbf87c5c3b68420813",
+            "length": 2543246
+          },
+          "installed": {
+            "sha256": "e2610211d3b9577d012638fe7e7e74ed7b4b708ce96b9e792e67c282a6492daa",
+            "length": 4636248
+          },
+          "license": "MPL-2.0",
+          "provenance": "mozilla-archive-e7957fc"
+        },
+        {
+          "id": "mozilla-esen-vocabulary",
+          "role": "vocabulary",
+          "encoding": "gzip",
+          "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/es-en/retrain_hr_HbNjJ60BTwmVTbhfFxuduA/exported/vocab.esen.spm.gz?generation=1763760389802174",
+          "wire": {
+            "sha256": "1658b529b8858cf2e1e8cef2c4e2d69654d77b5f714ac52205864b336dfeb3ee",
+            "length": 409312
+          },
+          "installed": {
+            "sha256": "5ae254fa9b15aa182e70fd2a6186b1333c63a29a48043a9224c6aa4fcac058ad",
+            "length": 816054
+          },
+          "license": "MPL-2.0",
+          "provenance": "mozilla-archive-e7957fc"
+        }
+      ]
+    }
+  ]
+}
