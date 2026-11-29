@@ -28,21 +28,23 @@ internal class SetupSelection : ViewModel() { val selected = mutableListOf<Uri>(
 /** The only inputs are selected through the system picker, one approved role at a time. */
 class ModelSetupActivity : ComponentActivity() {
     companion object {
-        private val installing = java.util.concurrent.atomic.AtomicBoolean(false)
-        private val busy = kotlinx.coroutines.flow.MutableStateFlow(false)
-        private fun acquire(): Boolean {
-            if (!installing.compareAndSet(false, true)) return false
-            busy.value = true
-            return true
-        }
-        private fun release() { installing.set(false); busy.value = false }
+        private val cleanupFailure = java.util.concurrent.atomic.AtomicBoolean(false)
+        private val slot = SetupSlot()
+        private val busy get() = slot.busy
+        // A misbehaving provider may never return from cancel; never create unbounded helpers.
+        private val cancellation = java.util.concurrent.ThreadPoolExecutor(1, 1, 0L, java.util.concurrent.TimeUnit.SECONDS,
+            java.util.concurrent.ArrayBlockingQueue(1), { task -> Thread(task, "model-cancel").apply { isDaemon = true } })
+        private fun acquire(): Boolean = slot.acquire()
+        private fun release() = slot.release()
     }
     private val roles = listOf("model", "shortlist", "vocabulary")
     private val selection get() = ViewModelProvider(this)[SetupSelection::class.java]
     private val selected get() = selection.selected
     private var discardResult = false
     private var waitingForInstall = false
+    private var recoveredStaging = false
     private val openSignal = android.os.CancellationSignal()
+    private val attempt = SetupAttempt()
     private lateinit var status: TextView
     private lateinit var choose: Button
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -92,7 +94,8 @@ class ModelSetupActivity : ComponentActivity() {
         if (acquire()) {
             try { cleanImports() } catch (_: Exception) { choose.isEnabled = false; render("Could not clean up model files."); return }
             finally { release() }
-            render("Choose the ${roles.getOrElse(selected.size) { "model" }} file.")
+            render(if (recoveredStaging) "Previous setup files were removed. Choose the model file."
+                else "Choose the ${roles.getOrElse(selected.size) { "model" }} file.")
         } else {
             waitingForInstall = true
             choose.isEnabled = false
@@ -106,7 +109,7 @@ class ModelSetupActivity : ComponentActivity() {
                         if (!acquire()) { waitingForInstall = true; return@collect }
                         try { cleanImports() } finally { release() }
                         choose.isEnabled = true
-                        render("Choose the model file.")
+                        render(if (recoveredStaging) "Previous setup files were removed. Choose the model file." else "Choose the model file.")
                     } catch (_: Exception) { render("Could not clean up model files.") }
                 }
             }
@@ -117,15 +120,22 @@ class ModelSetupActivity : ComponentActivity() {
         outState.putBoolean("picker_pending", selection.pickerPending)
         super.onSaveInstanceState(outState)
     }
-    override fun onDestroy() { openSignal.cancel(); super.onDestroy() }
+    override fun onDestroy() {
+        if (!attempt.withdraw()) cleanupFailure.set(true)
+        try { cancellation.execute { openSignal.cancel() } } catch (_: java.util.concurrent.RejectedExecutionException) {}
+        super.onDestroy()
+    }
 
     private fun cleanImports(): File {
         val root = File(noBackupFilesDir.canonicalFile, "model-imports")
         if (root.absoluteFile != root.canonicalFile || (!root.isDirectory && !root.mkdirs())) throw IOException()
         val old = root.listFiles() ?: throw IOException()
         var failed = false
-        old.filter { it.name.matches(Regex("setup-[0-9a-f-]{36}")) }.forEach { if (!it.delete()) failed = true }
-        if (failed) throw IOException()
+        val stale = old.filter { it.name.matches(Regex("setup-[0-9a-f-]{36}")) }
+        recoveredStaging = recoveredStaging || stale.isNotEmpty() || cleanupFailure.get()
+        stale.forEach { if (!it.delete()) failed = true }
+        if (failed) { cleanupFailure.set(true); throw IOException() }
+        cleanupFailure.set(false)
         return root
     }
     private fun render(message: String) { status.text = message }
@@ -167,19 +177,21 @@ class ModelSetupActivity : ComponentActivity() {
                         roles.forEachIndexed { index, role ->
                             coroutineContext.ensureActive()
                             val limit = pack.assets.single { it.role == role }.wire.length
-                            val file = File(root, "setup-${java.util.UUID.randomUUID()}")
-                            if (!file.createNewFile()) throw IOException()
+                            val (file, output) = attempt.create(root)
                             files[role] = file
                             val fd = handles[index].fileDescriptor
                             val input = cancellableInput(fd) { coroutineContext.ensureActive() }
-                            file.outputStream().use { output ->
-                                copyBounded(input, output, limit) { coroutineContext.ensureActive() }
+                            output.use {
+                                copyBounded(input, output, limit, write = { bytes, count -> attempt.write(output, bytes, count) }) {
+                                    coroutineContext.ensureActive()
+                                    if (attempt.isWithdrawn()) throw kotlinx.coroutines.CancellationException()
+                                }
                             }
                         }
                         val models = HardenedModels(applicationContext)
                         val job = coroutineContext[kotlinx.coroutines.Job]!!
-                        models.importWire(HardenedModels.GATEWAY_PACK, files) { !job.isActive }.use { stage ->
-                            models.activate(stage, HardenedModels.GATEWAY_ENGINE) { !job.isActive }
+                        models.importWire(HardenedModels.GATEWAY_PACK, files) { !job.isActive || attempt.isWithdrawn() }.use { stage ->
+                            models.activate(stage, HardenedModels.GATEWAY_ENGINE, commit = attempt::commit) { !job.isActive || attempt.isWithdrawn() }
                         }
                     } finally {
                         handles.forEach { try { it.close() } catch (_: IOException) {} }
@@ -217,7 +229,8 @@ internal fun cancellableInput(fd: java.io.FileDescriptor, check: () -> Unit): ja
         }
     }
 
-internal fun copyBounded(input: java.io.InputStream, output: java.io.OutputStream, limit: Long, check: () -> Unit) {
+internal fun copyBounded(input: java.io.InputStream, output: java.io.OutputStream, limit: Long,
+    write: (ByteArray, Int) -> Unit = { bytes, count -> output.write(bytes, 0, count) }, check: () -> Unit) {
     val buffer = ByteArray(65536)
     var count = 0L
     while (true) {
@@ -225,9 +238,10 @@ internal fun copyBounded(input: java.io.InputStream, output: java.io.OutputStrea
         val n = input.read(buffer, 0, minOf(buffer.size.toLong(), limit - count + 1).toInt())
         if (n < 0) break
         if (n == 0) continue
+        check()
         count += n
         if (count > limit) throw IOException()
-        output.write(buffer, 0, n)
+        write(buffer, n)
     }
     if (count != limit) throw IOException()
 }

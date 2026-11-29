@@ -34,8 +34,9 @@ internal class HardenedModels(context: Context) {
     internal fun gatewayLease(selection: ModelGenerationStore.Selection, cancelled: () -> Boolean): ModelGenerationStore.Lease? =
         ModelGenerationStore.leaseExpected(generations, GATEWAY_PACK, policy, policyDigest, GATEWAY_ENGINE, selection, cancelled)
 
-    fun activate(stage: QuarantinedPack, engine: String, cancelled: () -> Boolean = { false }) =
-        ModelGenerationStore.activate(generations, stage, policy, policyDigest, engine, cancelled)
+    fun activate(stage: QuarantinedPack, engine: String, commit: ((() -> Unit) -> Unit) = { it() },
+        cancelled: () -> Boolean = { false }) =
+        ModelGenerationStore.activate(generations, stage, policy, policyDigest, engine, commit, cancelled)
     fun lease(packId: String, engine: String): ModelGenerationStore.Lease? = ModelGenerationStore.lease(generations, packId, policy, policyDigest, engine)
     fun rollback(packId: String, engine: String): Boolean = ModelGenerationStore.rollback(generations, packId, policy, policyDigest, engine)
     fun remove() = ModelGenerationStore.remove(generations)

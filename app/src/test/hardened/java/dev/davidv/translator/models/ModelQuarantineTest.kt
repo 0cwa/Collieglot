@@ -139,6 +139,13 @@ class ModelQuarantineTest {
             assertTrue(runCatching { ModelGenerationStore.activate(store, stage(), p, digest, engine) { cancel } }.exceptionOrNull() is java.util.concurrent.CancellationException)
             ModelGenerationStore.publishFault = {}
             assertEquals(selectedPath, ModelGenerationStore.lease(store, id, p, digest, engine)!!.use { it.file("model").parent })
+            val attempt = dev.davidv.translator.ui.SetupAttempt()
+            ModelGenerationStore.publishFault = { if (it == "record") attempt.withdraw() }
+            assertTrue(runCatching {
+                ModelGenerationStore.activate(store, stage(), p, digest, engine, commit = attempt::commit) { attempt.isWithdrawn() }
+            }.exceptionOrNull() is java.util.concurrent.CancellationException)
+            ModelGenerationStore.publishFault = {}
+            assertEquals(selectedPath, ModelGenerationStore.lease(store, id, p, digest, engine)!!.use { it.file("model").parent })
             assertTrue(ModelGenerationStore.rollback(store, id, p, digest, engine))
             assertEquals(firstPath, ModelGenerationStore.lease(store, id, p, digest, engine)!!.use { it.file("model").parent })
             assertTrue(first.file("model").exists())
