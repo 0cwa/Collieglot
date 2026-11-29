@@ -169,3 +169,13 @@
 [submodule "dlg"]
 	path = subprojects/dlg
 	url = https://github.com/nyorain/dlg.git
+
+[rust-cld2-d0ee0bae5f43fb57/2bca970]
+ ba50b71e4388ebd60169037b1e60ca18d310a30a cld2-sys/cld2 (heads/master)
+
+[rust-cld2-d0ee0bae5f43fb57/2bca970/./.gitmodules]
+[submodule "cld2-sys/cld2"]
+	path = cld2-sys/cld2
+	url = https://github.com/emk/cld2
+	branch = for-rust-cld2
+	shallow = true
