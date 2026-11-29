@@ -16,13 +16,19 @@ import javax.net.ssl.SSLContext
 internal fun interface ModelSource { fun open(asset: ModelAsset, deadlineNanos: Long): InputStream }
 internal enum class ModelRepresentation { WIRE, INSTALLED_LEGACY }
 internal class QuarantinedPack internal constructor(val directory: File, val pack: ModelPack,
-    private val remove: (File) -> Boolean = { it.deleteRecursively() }) : Closeable {
-    fun file(role: String): File {
+    private val remove: (File) -> Boolean = { deletePrivateTree(it); true }) : Closeable {
+    @Synchronized fun file(role: String): File {
+        check(!closed) { "quarantine already consumed" }
         require(pack.assets.any { it.role == role })
         return File(directory, role)
     }
     private var closed = false
-    override fun close() {
+    @Synchronized internal fun moveTo(destination: File) {
+        check(!closed) { "quarantine already consumed" }
+        if (destination.exists() || !directory.renameTo(destination)) throw IOException("cannot transfer quarantine")
+        closed = true
+    }
+    @Synchronized override fun close() {
         if (closed) return
         if (!remove(directory)) throw IOException("cannot remove quarantine")
         closed = true
@@ -32,10 +38,10 @@ internal class QuarantinedPack internal constructor(val directory: File, val pac
 internal class ModelQuarantine(private val root: File, private val cancelled: () -> Boolean = { false },
     private val usableSpace: (File) -> Long = { it.usableSpace },
     private val now: () -> Long = System::nanoTime,
-    private val remove: (File) -> Boolean = { it.deleteRecursively() }) {
+    private val remove: (File) -> Boolean = { deletePrivateTree(it); true }) {
     fun acquire(policy: ModelPolicy, packId: String, source: ModelSource, representation: ModelRepresentation = ModelRepresentation.WIRE): QuarantinedPack {
         val pack = policy.resolve(packId)
-        require(root.isDirectory || root.mkdirs())
+        QuarantineStartup.prepare(root)
         val total = pack.assets.fold(0L) { sum, asset -> checkedAdd(sum, checkedAdd(asset.wire.length, asset.installed.length)) }
         val margin = maxOf(16L * 1024 * 1024, total / 5 + if (total % 5 == 0L) 0 else 1)
         if (usableSpace(root) < checkedAdd(total, margin)) throw IOException("insufficient private storage")
@@ -97,6 +103,29 @@ internal class ModelQuarantine(private val root: File, private val cancelled: ()
         if (now() >= deadline || count != commitment.length || digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) } != commitment.sha256)
             throw IOException("model commitment mismatch or deadline exceeded")
     }
+}
+
+/* Initialize once per private root before any acquisition can create a live stage. */
+internal object QuarantineStartup {
+    private val initialized = mutableSetOf<String>()
+    @Synchronized fun prepare(root: File) {
+        if (root.absoluteFile != root.canonicalFile) throw IOException("unsafe quarantine root")
+        if (!root.isDirectory && !root.mkdirs()) throw IOException("cannot create quarantine root")
+        if (root.absoluteFile != root.canonicalFile || !root.isDirectory) throw IOException("unsafe quarantine root")
+        val key = root.absolutePath
+        if (key in initialized) return
+        val children = root.listFiles() ?: throw IOException("cannot list quarantine")
+        children.filter { it.name.matches(Regex("pack-[0-9a-f-]{36}")) }.forEach { deletePrivateTree(it) }
+        initialized.add(key)
+    }
+}
+
+internal fun deletePrivateTree(file: File) {
+    if (file.absoluteFile == file.canonicalFile && file.isDirectory) {
+        val children = file.listFiles() ?: throw IOException("cannot list private directory")
+        children.forEach { deletePrivateTree(it) }
+    }
+    if (!file.delete()) throw IOException("cannot remove private entry")
 }
 
 /* 16 KiB/s plus two minutes, capped at one hour; applies to transfer and verification. */

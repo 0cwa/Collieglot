@@ -9,6 +9,181 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ModelQuarantineTest {
+    @Test fun automaticCollectionAndCleanupFailureAreSeparateFromCommit() {
+        val root = kotlin.io.path.createTempDirectory("generation-gc").toFile()
+        val store = File(root, "store").apply { mkdir() }
+        val orphan = File(store, "pending-abandoned").apply { mkdir() }
+        val data = "fixture".toByteArray(); val wire = gzip(data); val p = policy(wire, data)
+        val id = "mozilla-base-memory-es-en"; val digest = "a".repeat(64); val engine = p.resolve(id).engine
+        fun stage() = ModelQuarantine(File(root, "quarantine"), usableSpace = { Long.MAX_VALUE })
+            .acquire(p, id, ModelSource { _, _ -> ByteArrayInputStream(wire) })
+        try {
+            ModelGenerationStore.startup(store)
+            assertFalse(orphan.exists())
+            ModelGenerationStore.activate(store, stage(), p, digest, engine)
+            val lease = ModelGenerationStore.lease(store, id, p, digest, engine)!!
+            val path = lease.file("model")
+            ModelGenerationStore.listDirectory = { null }
+            ModelGenerationStore.remove(store)
+            assertNotNull(ModelGenerationStore.takeCleanupError(store))
+            assertTrue(path.exists())
+            lease.close()
+            assertNotNull(ModelGenerationStore.takeCleanupError(store))
+            ModelGenerationStore.listDirectory = { it.listFiles() }
+            ModelGenerationStore.collect(store)
+            assertFalse(path.exists())
+            ModelGenerationStore.listDirectory = { null }
+            assertTrue(runCatching { ModelGenerationStore.collect(store) }.exceptionOrNull() is java.io.IOException)
+        } finally { ModelGenerationStore.listDirectory = { it.listFiles() }; root.deleteRecursively() }
+    }
+    @Test fun repairKeepsIntactRetainedAndCancellationKeepsSelection() {
+        val root = kotlin.io.path.createTempDirectory("generation-repair").toFile()
+        val store = File(root, "store"); val data = "fixture".toByteArray(); val wire = gzip(data)
+        val p = policy(wire, data); val id = "mozilla-base-memory-es-en"; val digest = "a".repeat(64); val engine = p.resolve(id).engine
+        fun stage() = ModelQuarantine(File(root, "quarantine"), usableSpace = { Long.MAX_VALUE })
+            .acquire(p, id, ModelSource { _, _ -> ByteArrayInputStream(wire) })
+        try {
+            ModelGenerationStore.activate(store, stage(), p, digest, engine)
+            val first = ModelGenerationStore.lease(store, id, p, digest, engine)!!
+            val firstPath = first.file("model").parent
+            ModelGenerationStore.activate(store, stage(), p, digest, engine)
+            val damaged = ModelGenerationStore.lease(store, id, p, digest, engine)!!
+            damaged.file("model").writeText("broken!")
+            ModelGenerationStore.activate(store, stage(), p, digest, engine)
+            val selected = ModelGenerationStore.lease(store, id, p, digest, engine)!!
+            val selectedPath = selected.file("model").parent
+            var cancel = false
+            ModelGenerationStore.publishFault = { if (it == "record") cancel = true }
+            assertTrue(runCatching { ModelGenerationStore.activate(store, stage(), p, digest, engine) { cancel } }.exceptionOrNull() is java.util.concurrent.CancellationException)
+            ModelGenerationStore.publishFault = {}
+            assertEquals(selectedPath, ModelGenerationStore.lease(store, id, p, digest, engine)!!.use { it.file("model").parent })
+            assertTrue(ModelGenerationStore.rollback(store, id, p, digest, engine))
+            assertEquals(firstPath, ModelGenerationStore.lease(store, id, p, digest, engine)!!.use { it.file("model").parent })
+            assertTrue(first.file("model").exists())
+            first.close(); damaged.close(); selected.close()
+        } finally { ModelGenerationStore.publishFault = {}; root.deleteRecursively() }
+    }
+    @Test fun startupDoesNotFollowLinkedSubtree() {
+        val root = kotlin.io.path.createTempDirectory("quarantine-link").toFile()
+        try {
+            val outside = File(root, "outside").apply { mkdir() }
+            val sentinel = File(outside, "sentinel").apply { writeText("kept") }
+            val quarantine = File(root, "quarantine").apply { mkdir() }
+            val abandoned = File(quarantine, "pack-00000000-0000-0000-0000-000000000000").apply { mkdir() }
+            java.nio.file.Files.createSymbolicLink(File(abandoned, "link").toPath(), outside.toPath())
+            QuarantineStartup.prepare(quarantine)
+            assertEquals("kept", sentinel.readText())
+            assertFalse(abandoned.exists())
+        } finally { root.deleteRecursively() }
+    }
+    @Test fun failedUpdatePreservesSelectedAndRetainedChoices() {
+        val data = "fixture".toByteArray(); val wire = gzip(data)
+        val root = kotlin.io.path.createTempDirectory("generation-atomic").toFile()
+        val store = File(root, "store"); val p = policy(wire, data); val id = "mozilla-base-memory-es-en"
+        val digest = "a".repeat(64); val engine = p.resolve(id).engine
+        fun stage() = ModelQuarantine(File(root, "quarantine"), usableSpace = { Long.MAX_VALUE })
+            .acquire(p, id, ModelSource { _, _ -> ByteArrayInputStream(wire) })
+        try {
+            ModelGenerationStore.activate(store, stage(), p, digest, engine)
+            val first = ModelGenerationStore.lease(store, id, p, digest, engine)!!.use { it.file("model").parent }
+            ModelGenerationStore.activate(store, stage(), p, digest, engine)
+            val second = ModelGenerationStore.lease(store, id, p, digest, engine)!!.use { it.file("model").parent }
+            ModelGenerationStore.publishFault = { if (it == "record") throw java.io.IOException("injected") }
+            assertTrue(runCatching { ModelGenerationStore.activate(store, stage(), p, digest, engine) }.isFailure)
+            ModelGenerationStore.publishFault = {}
+            ModelGenerationStore.collect(store)
+            assertEquals(second, ModelGenerationStore.lease(store, id, p, digest, engine)!!.use { it.file("model").parent })
+            val revoked = ModelPolicy.parseBundled("{\"version\":1,\"packs\":[]}")
+            assertFalse(ModelGenerationStore.rollback(store, id, revoked, digest, engine))
+            assertFalse(ModelGenerationStore.rollback(store, id, p, digest, "incompatible"))
+            assertTrue(ModelGenerationStore.rollback(store, id, p, digest, engine))
+            assertEquals(first, ModelGenerationStore.lease(store, id, p, digest, engine)!!.use { it.file("model").parent })
+        } finally { ModelGenerationStore.publishFault = {}; root.deleteRecursively() }
+    }
+    @Test fun startupCleansAbandonedButPreservesLiveStage() {
+        val root = kotlin.io.path.createTempDirectory("quarantine-startup").toFile()
+        val quarantine = File(root, "quarantine").apply { mkdir() }
+        val abandoned = File(quarantine, "pack-00000000-0000-0000-0000-000000000000").apply { mkdir() }
+        val data = "fixture".toByteArray(); val wire = gzip(data); val p = policy(wire, data)
+        try {
+            val q = ModelQuarantine(quarantine, usableSpace = { Long.MAX_VALUE })
+            val live = q.acquire(p, "mozilla-base-memory-es-en", ModelSource { _, _ -> ByteArrayInputStream(wire) })
+            assertFalse(abandoned.exists())
+            q.acquire(p, "mozilla-base-memory-es-en", ModelSource { _, _ -> ByteArrayInputStream(wire) }).close()
+            assertArrayEquals(data, live.file("model").readBytes())
+            live.close()
+        } finally { root.deleteRecursively() }
+    }
+    @Test fun retainedRecordCanRestoreApprovedGenerationAfterRestartStyleReopen() {
+        val data = "fixture".toByteArray(); val wire = gzip(data)
+        val root = kotlin.io.path.createTempDirectory("generation-restart").toFile()
+        val store = File(root, "store"); val p = policy(wire, data); val id = "mozilla-base-memory-es-en"
+        val digest = "a".repeat(64); val engine = p.resolve(id).engine
+        fun stage() = ModelQuarantine(File(root, "quarantine"), usableSpace = { Long.MAX_VALUE })
+            .acquire(p, id, ModelSource { _, _ -> ByteArrayInputStream(wire) })
+        try {
+            ModelGenerationStore.activate(store, stage(), p, digest, engine)
+            val first = ModelGenerationStore.lease(store, id, p, digest, engine)!!
+            val path = first.file("model").parent
+            first.close()
+            ModelGenerationStore.activate(store, stage(), p, digest, engine)
+            assertTrue(ModelGenerationStore.rollback(File(store.path), id, p, digest, engine))
+            ModelGenerationStore.lease(File(store.path), id, p, digest, engine)!!.use {
+                assertEquals(path, it.file("model").parent)
+            }
+        } finally { root.deleteRecursively() }
+    }
+    @Test fun repairRollbackAndPublishFailure() {
+        val data = "fixture".toByteArray(); val wire = gzip(data)
+        val root = kotlin.io.path.createTempDirectory("generation-recovery").toFile()
+        val store = File(root, "store"); val p = policy(wire, data); val id = "mozilla-base-memory-es-en"
+        val digest = "a".repeat(64); val engine = p.resolve(id).engine
+        fun stage() = ModelQuarantine(File(root, "quarantine"), usableSpace = { Long.MAX_VALUE })
+            .acquire(p, id, ModelSource { _, _ -> ByteArrayInputStream(wire) })
+        try {
+            ModelGenerationStore.activate(store, stage(), p, digest, engine)
+            val old = ModelGenerationStore.lease(store, id, p, digest, engine)!!
+            val oldPath = old.file("model")
+            oldPath.writeText("broken!")
+            ModelGenerationStore.activate(store, stage(), p, digest, engine)
+            val repaired = ModelGenerationStore.lease(store, id, p, digest, engine)!!
+            assertNotEquals(oldPath.parent, repaired.file("model").parent)
+            assertArrayEquals(data, repaired.file("model").readBytes())
+            assertFalse(ModelGenerationStore.rollback(store, id, p, digest, engine))
+            for (point in listOf("generation", "record")) {
+                ModelGenerationStore.publishFault = { if (it == point) throw java.io.IOException(point) }
+                assertTrue(runCatching { ModelGenerationStore.activate(store, stage(), p, digest, engine) }.isFailure)
+                ModelGenerationStore.publishFault = {}
+                ModelGenerationStore.lease(store, id, p, digest, engine)!!.close()
+            }
+            assertFalse(ModelGenerationStore.rollback(store, id, p, "b".repeat(64), engine))
+            assertFalse(ModelGenerationStore.rollback(store, id, p, digest, "incompatible"))
+            old.close(); repaired.close()
+        } finally { ModelGenerationStore.publishFault = {}; root.deleteRecursively() }
+    }
+    @Test fun activationRetainsLeaseUntilClosed() {
+        val data = "fixture".toByteArray(); val wire = gzip(data)
+        val root = kotlin.io.path.createTempDirectory("generation-test").toFile()
+        try {
+            val p = policy(wire, data)
+            val stage = ModelQuarantine(File(root, "quarantine"), usableSpace = { Long.MAX_VALUE })
+                .acquire(p, "mozilla-base-memory-es-en", ModelSource { _, _ -> ByteArrayInputStream(wire) })
+            val store = File(root, "store"); val digest = "a".repeat(64); val engine = p.resolve(stage.pack.id).engine
+            ModelGenerationStore.activate(store, stage, p, digest, engine)
+            stage.close()
+            val lease = ModelGenerationStore.lease(store, stage.pack.id, p, digest, engine)!!
+            val model = lease.file("model")
+            assertArrayEquals(data, model.readBytes())
+            assertNull(ModelGenerationStore.lease(store, stage.pack.id, p, "b".repeat(64), engine))
+            assertNull(ModelGenerationStore.lease(store, "wrong-pack", p, digest, engine))
+            ModelGenerationStore.remove(store)
+            ModelGenerationStore.collect(store)
+            assertTrue(model.exists())
+            lease.close()
+            ModelGenerationStore.collect(store)
+            assertFalse(model.exists())
+        } finally { root.deleteRecursively() }
+    }
     private fun hash(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it.toInt() and 255) }
     private fun gzip(b: ByteArray) = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(b) } }.toByteArray()
     private fun policy(wire: ByteArray, installed: ByteArray, encoding: String = "gzip"): ModelPolicy {
