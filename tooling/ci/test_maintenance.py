@@ -1,0 +1,104 @@
+import json
+import importlib.util
+import shutil
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+MERGE = ROOT / 'tooling/upstream/merge.py'
+PARENT = ROOT / 'tooling/upstream/check_parent.py'
+REPORT = ROOT / 'tooling/upstream/report.py'
+
+class Maintenance(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(dir=os.environ.get('TEST_SCRATCH'))
+        self.repo = Path(self.tmp.name)
+        self.git('init', '-q')
+        self.git('config', 'user.email', 'fixture@example.invalid')
+        self.git('config', 'user.name', 'Fixture')
+        self.git('config', 'commit.gpgsign', 'false')
+        (self.repo / 'old').write_text('original\n')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'base')
+        self.base = self.git('rev-parse', 'HEAD')
+        self.git('branch', 'candidate')
+    def tearDown(self): self.tmp.cleanup()
+    def git(self, *args):
+        return subprocess.check_output(['git', '-C', str(self.repo), *args], text=True).strip()
+    def run_script(self, script, *args):
+        return subprocess.run(['python3', str(script), *args], cwd=self.repo, text=True, capture_output=True)
+    def commit(self, message):
+        self.git('add', '-A'); self.git('commit', '-qm', message)
+        return self.git('rev-parse', 'HEAD')
+    def test_moved_ref_fails_before_mutation(self):
+        self.git('checkout', '-q', 'candidate')
+        (self.repo / 'new').write_text('new')
+        self.commit('candidate')
+        self.git('checkout', '-q', '-')
+        r = self.run_script(MERGE, 'candidate', self.base, self.base)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.git('rev-parse', 'HEAD'), self.base)
+        self.assertFalse((self.repo / '.git/MERGE_HEAD').exists())
+        self.assertEqual(self.git('status', '--porcelain'), '')
+    def test_real_merge_and_wrong_parent(self):
+        self.git('checkout', '-q', 'candidate')
+        (self.repo / 'new').write_text('new')
+        candidate = self.commit('candidate')
+        self.git('checkout', '-q', '-')
+        (self.repo / 'downstream').write_text('downstream')
+        downstream = self.commit('downstream')
+        self.assertEqual(self.run_script(MERGE, 'candidate', candidate, downstream).returncode, 0)
+        self.git('commit', '-qm', 'merge')
+        self.assertEqual(self.run_script(PARENT, 'HEAD', downstream, candidate).returncode, 0)
+        self.assertNotEqual(self.run_script(PARENT, 'HEAD', candidate, downstream).returncode, 0)
+    def test_modify_delete_conflict_and_readd_rename_report(self):
+        self.git('checkout', '-q', 'candidate')
+        (self.repo / 'old').write_text('modified\n')
+        candidate = self.commit('modified')
+        self.git('checkout', '-q', '-')
+        self.git('rm', '-q', 'old'); downstream = self.commit('remove')
+        self.assertNotEqual(self.run_script(MERGE, 'candidate', candidate, downstream).returncode, 0)
+        self.assertIn('old', self.git('diff', '--name-only', '--diff-filter=U'))
+        self.git('merge', '--abort')
+        registry = self.repo / 'removals.json'
+        registry.write_text(json.dumps({'removals': [{'path': 'old'}]}))
+        seams = self.repo / 'seams.json'
+        seams.write_text(json.dumps({'seams': [{'id': 'E-fixture', 'upstream_paths': ['old']}]}))
+        r = self.run_script(REPORT, downstream, candidate, '--registry', str(registry), '--seams', str(seams))
+        self.assertIn('removal: old', r.stdout)
+        self.git('checkout', '-q', 'candidate')
+        self.git('mv', 'old', 'renamed'); renamed = self.commit('rename')
+        r = self.run_script(REPORT, candidate, renamed, '--registry', str(registry), '--seams', str(seams))
+        self.assertIn('old -> renamed', r.stdout)
+        self.assertIn('removal: old', r.stdout)
+        self.assertIn('seam: E-fixture', r.stdout)
+
+    def test_registry_rejects_malformed_schema_and_overlapping_ownership(self):
+        for name in ('tooling/upstream/sources.json', 'tooling/upstream/discovery.json', 'tooling/upstream/seams.json', 'tooling/upstream/persistent-removals.json', 'tooling/layers.toml'):
+            target = self.repo / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / name, target)
+        spec = importlib.util.spec_from_file_location('check', ROOT / 'tooling/ci/check.py')
+        module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        self.assertEqual(module.check(self.repo), 'registries valid')
+        path = self.repo / 'tooling/upstream/seams.json'
+        data = json.loads(path.read_text()); data['seams'].append(data['seams'][0]); path.write_text(json.dumps(data))
+        with self.assertRaises(AssertionError): module.check(self.repo)
+        shutil.copy(ROOT / 'tooling/upstream/seams.json', path)
+        with (self.repo / 'tooling/layers.toml').open('a') as f:
+            f.write('\n[[layer]]\nid = "other"\npaths = ["tooling/ci/sub"]\ndepends_on = []\n')
+        with self.assertRaises(AssertionError): module.check(self.repo)
+
+    def test_forbidden_shared_path(self):
+        path = self.repo / 'app/src/main/AndroidManifest.xml'
+        path.parent.mkdir(parents=True)
+        path.write_text('manifest')
+        head = self.commit('shared')
+        checker = ROOT / 'tooling/ci/layer.py'
+        self.assertNotEqual(self.run_script(checker, self.base, head, 'privacy').returncode, 0)
+        self.assertEqual(self.run_script(checker, self.base, head, 'platform').returncode, 0)
+
+if __name__ == '__main__': unittest.main()
