@@ -1,10 +1,8 @@
 {
   "translator": {
-    "url": "https://github.com/DavidVentura/translator-rs.git",
-    "commit": "b0407afbb09501764635576ad568f27260489470",
-    "tree": "03f4f41cabeab4a1942fbd904fdcf1976121a08f",
-    "patch": "patches/md03.patch",
-    "patch_sha256": "24068054654726ad118ae3129efc6370d10516b311d89381c333161545e6c548",
+    "url": "https://github.com/0cwa/translator-rs.git",
+    "commit": "0136c98401bfc0ef5253aee3852743471d3d5adc",
+    "tree": "b054e1edc36d37f904d34d410aac88532fd5531a",
     "result_tree": "b054e1edc36d37f904d34d410aac88532fd5531a",
     "gitlinks": {}
   },

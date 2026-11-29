@@ -2,6 +2,5 @@
 app/src/main/assets/index.json linguist-generated=true
 app/src/main/java/uniffi/bindings/bindings.kt linguist-generated=true
 app/src/main/java/uniffi/translator/translator.kt linguist-generated=true
-tooling/native/patches/md03.patch -text whitespace=-blank-at-eol
 tooling/native/patches/slimt-wrapper.patch -text whitespace=-blank-at-eol
 tooling/native/patches/slimt-vendor.patch -text whitespace=-blank-at-eol

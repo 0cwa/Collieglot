@@ -160,7 +160,7 @@ bindings	libc	0.2.189	registry+https://github.com/rust-lang/crates.io-index	MIT 
 bindings	libloading	0.8.9	registry+https://github.com/rust-lang/crates.io-index	ISC		
 bindings	libm	0.2.16	registry+https://github.com/rust-lang/crates.io-index	MIT		arch,default
 bindings	libredox	0.1.21	registry+https://github.com/rust-lang/crates.io-index	MIT		base,call,libc,std
-bindings	linux-raw-sys	0.12.1	registry+https://github.com/rust-lang/crates.io-index	Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT		auxvec,elf,errno,general,ioctl,no_std
+bindings	linux-raw-sys	0.12.1	registry+https://github.com/rust-lang/crates.io-index	Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT		auxvec,elf,errno,general,ioctl,no_std,prctl
 bindings	linux-raw-sys	0.4.15	registry+https://github.com/rust-lang/crates.io-index	Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT		elf,errno,general,ioctl,no_std
 bindings	litemap	0.8.3	registry+https://github.com/rust-lang/crates.io-index	Unicode-3.0		alloc
 bindings	litrs	1.0.0	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		
@@ -266,7 +266,7 @@ bindings	rustc-serialize	0.3.25	registry+https://github.com/rust-lang/crates.io-
 bindings	rustc_version	0.4.1	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		
 bindings	rustfst	1.3.1	registry+https://github.com/rust-lang/crates.io-index	MIT/Apache-2.0		default,state-label-u32
 bindings	rustix	0.38.44	registry+https://github.com/rust-lang/crates.io-index	Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT		alloc,fs,libc-extra-traits,std
-bindings	rustix	1.1.4	registry+https://github.com/rust-lang/crates.io-index	Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT		alloc,default,fs,std
+bindings	rustix	1.1.4	registry+https://github.com/rust-lang/crates.io-index	Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT		alloc,default,fs,process,std
 bindings	rustversion	1.0.23	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		
 bindings	rustybuzz	0.20.1	registry+https://github.com/rust-lang/crates.io-index	MIT		std
 bindings	safe_arch	0.7.4	registry+https://github.com/rust-lang/crates.io-index	Zlib OR Apache-2.0 OR MIT		bytemuck,default
@@ -288,7 +288,7 @@ bindings	simba	0.8.1	registry+https://github.com/rust-lang/crates.io-index	Apach
 bindings	simd-adler32	0.3.10	registry+https://github.com/rust-lang/crates.io-index	MIT		const-generics,default,std
 bindings	siphasher	1.0.3	registry+https://github.com/rust-lang/crates.io-index	MIT/Apache-2.0		default,std
 bindings	slab	0.4.12	registry+https://github.com/rust-lang/crates.io-index	MIT		std
-bindings	slimt-sys	0.1.0	git+https://github.com/DavidVentura/slimt-sys#06e2c0006e71f66df99ba6409ad3f3e2bbcdcbfe	MIT		
+bindings	slimt-sys	0.1.0	path+app/build/verified-native/slimt	MIT		-
 bindings	slotmap	1.1.1	registry+https://github.com/rust-lang/crates.io-index	Zlib		default,std
 bindings	smallvec	1.15.2	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		const_generics,const_new
 bindings	stable_deref_trait	1.2.1	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		alloc
@@ -323,22 +323,22 @@ bindings	toml	0.9.12+spec-1.1.0	registry+https://github.com/rust-lang/crates.io-
 bindings	toml_datetime	0.7.5+spec-1.1.0	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		alloc,serde,std
 bindings	toml_parser	1.1.3+spec-1.1.0	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		alloc,std
 bindings	toml_writer	1.1.2+spec-1.1.0	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		alloc,std
-bindings	translator	0.1.0	git+https://github.com/DavidVentura/translator-rs.git?rev=b0407afbb09501764635576ad568f27260489470#b0407afbb09501764635576ad568f27260489470	MIT		dictionary,doc-align,dom-translate,epub,gpu,html,http,image-render,mucab,odt,pdf,pdf-image-translate,planar-tracker,ppocr,raster,transliterate,tts,uniffi
-bindings	translator-align	0.1.0	git+https://github.com/DavidVentura/translator-rs.git?rev=b0407afbb09501764635576ad568f27260489470#b0407afbb09501764635576ad568f27260489470	MIT		uniffi
-bindings	translator-core	0.1.0	git+https://github.com/DavidVentura/translator-rs.git?rev=b0407afbb09501764635576ad568f27260489470#b0407afbb09501764635576ad568f27260489470	MIT		script-from-unicode,uniffi
-bindings	translator-dictionary	0.1.0	git+https://github.com/DavidVentura/translator-rs.git?rev=b0407afbb09501764635576ad568f27260489470#b0407afbb09501764635576ad568f27260489470	MIT		
-bindings	translator-doc	0.1.0	git+https://github.com/DavidVentura/translator-rs.git?rev=b0407afbb09501764635576ad568f27260489470#b0407afbb09501764635576ad568f27260489470	MIT		epub,odt
-bindings	translator-gpu	0.1.0	git+https://github.com/DavidVentura/translator-rs.git?rev=b0407afbb09501764635576ad568f27260489470#b0407afbb09501764635576ad568f27260489470	MIT		
-bindings	translator-live	0.1.0	git+https://github.com/DavidVentura/translator-rs.git?rev=b0407afbb09501764635576ad568f27260489470#b0407afbb09501764635576ad568f27260489470	MIT		
-bindings	translator-mucab	0.1.0	git+https://github.com/DavidVentura/translator-rs.git?rev=b0407afbb09501764635576ad568f27260489470#b0407afbb09501764635576ad568f27260489470	MIT		
-bindings	translator-ocr	0.1.0	git+https://github.com/DavidVentura/translator-rs.git?rev=b0407afbb09501764635576ad568f27260489470#b0407afbb09501764635576ad568f27260489470	MIT		
-bindings	translator-pdf	0.1.0	git+https://github.com/DavidVentura/translator-rs.git?rev=b0407afbb09501764635576ad568f27260489470#b0407afbb09501764635576ad568f27260489470	MIT		image-translate
-bindings	translator-raster	0.1.0	git+https://github.com/DavidVentura/translator-rs.git?rev=b0407afbb09501764635576ad568f27260489470#b0407afbb09501764635576ad568f27260489470	MIT		
-bindings	translator-render	0.1.0	git+https://github.com/DavidVentura/translator-rs.git?rev=b0407afbb09501764635576ad568f27260489470#b0407afbb09501764635576ad568f27260489470	MIT		uniffi
-bindings	translator-tracker	0.1.0	git+https://github.com/DavidVentura/translator-rs.git?rev=b0407afbb09501764635576ad568f27260489470#b0407afbb09501764635576ad568f27260489470	MIT		image-render
-bindings	translator-translate	0.1.0	git+https://github.com/DavidVentura/translator-rs.git?rev=b0407afbb09501764635576ad568f27260489470#b0407afbb09501764635576ad568f27260489470	MIT		dom-translate,html,uniffi
-bindings	translator-transliterate	0.1.0	git+https://github.com/DavidVentura/translator-rs.git?rev=b0407afbb09501764635576ad568f27260489470#b0407afbb09501764635576ad568f27260489470	MIT		mucab
-bindings	translator-tts	0.1.0	git+https://github.com/DavidVentura/translator-rs.git?rev=b0407afbb09501764635576ad568f27260489470#b0407afbb09501764635576ad568f27260489470	MIT		transliterate
+bindings	translator	0.1.0	path+app/build/verified-native/translator	MIT		dictionary,doc-align,dom-translate,epub,gpu,html,http,image-render,mucab,odt,pdf,pdf-image-translate,planar-tracker,ppocr,raster,transliterate,tts,uniffi
+bindings	translator-align	0.1.0	path+app/build/verified-native/translator/crates/translator-align	MIT		uniffi
+bindings	translator-core	0.1.0	path+app/build/verified-native/translator/crates/translator-core	MIT		script-from-unicode,uniffi
+bindings	translator-dictionary	0.1.0	path+app/build/verified-native/translator/crates/translator-dictionary	MIT		-
+bindings	translator-doc	0.1.0	path+app/build/verified-native/translator/crates/translator-doc	MIT		epub,odt
+bindings	translator-gpu	0.1.0	path+app/build/verified-native/translator/crates/translator-gpu	MIT		-
+bindings	translator-live	0.1.0	path+app/build/verified-native/translator/crates/translator-live	MIT		-
+bindings	translator-mucab	0.1.0	path+app/build/verified-native/translator/crates/translator-mucab	MIT		-
+bindings	translator-ocr	0.1.0	path+app/build/verified-native/translator/crates/translator-ocr	MIT		-
+bindings	translator-pdf	0.1.0	path+app/build/verified-native/translator/crates/translator-pdf	MIT		image-translate
+bindings	translator-raster	0.1.0	path+app/build/verified-native/translator/crates/translator-raster	MIT		-
+bindings	translator-render	0.1.0	path+app/build/verified-native/translator/crates/translator-render	MIT		uniffi
+bindings	translator-tracker	0.1.0	path+app/build/verified-native/translator/crates/translator-tracker	MIT		image-render
+bindings	translator-translate	0.1.0	path+app/build/verified-native/translator/crates/translator-translate	MIT		dom-translate,html,uniffi
+bindings	translator-transliterate	0.1.0	path+app/build/verified-native/translator/crates/translator-transliterate	MIT		mucab
+bindings	translator-tts	0.1.0	path+app/build/verified-native/translator/crates/translator-tts	MIT		transliterate
 bindings	ttf-parser	0.25.1	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		apple-layout,core_maths,default,glyph-names,gvar-alloc,no-std-float,opentype-layout,std,variable-fonts
 bindings	twoway	0.1.8	registry+https://github.com/rust-lang/crates.io-index	MIT/Apache-2.0		default,use_std
 bindings	typenum	1.20.1	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		const-generics
