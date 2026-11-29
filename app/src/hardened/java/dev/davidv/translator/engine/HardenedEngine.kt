@@ -1,12 +1,14 @@
 package dev.davidv.translator.engine
 
 import dev.davidv.translator.models.HardenedModels
+import dev.davidv.translator.models.ModelGenerationStore
 import uniffi.bindings.VerifiedCancellation
 import uniffi.bindings.VerifiedEngineException
 import uniffi.bindings.VerifiedNativeEngine as NativeEngine
 
 /** The caller selects an approved pack; paths come exclusively from its lease. */
 internal class HardenedEngine(private val models: HardenedModels) {
+    fun open(lease: ModelGenerationStore.Lease): VerifiedEngine = VerifiedEngine.load(lease, UniFfiLoader)
     fun open(packId: String): VerifiedEngine {
         val lease = try { models.lease(packId, ENGINE) } catch (_: Throwable) { throw EngineException(EngineFailure.LOAD) }
             ?: throw EngineException(EngineFailure.LOAD)

@@ -6,9 +6,13 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.CancellationException
+import java.util.concurrent.ConcurrentHashMap
 
 /** Process-local authority. All users of a private store must go through this object. */
 internal object ModelGenerationStore {
+    @ConsistentCopyVisibility
+    internal data class Selection internal constructor(val packId: String, val generation: String, val policyDigest: String)
+    private val published = ConcurrentHashMap<String, Selection>()
     private val leases = mutableMapOf<String, Int>()
     private val initialized = mutableSetOf<String>()
     private val cleanupErrors = mutableMapOf<String, IOException>()
@@ -19,8 +23,15 @@ internal object ModelGenerationStore {
         prepare(root)
         if (root.absolutePath !in initialized) {
             collect(root)
+            publishSelection(root, readRecord(root)?.first)
             initialized.add(root.absolutePath)
         }
+    }
+    /** Lock-free selection only; it does not attest that model bytes are valid. */
+    fun selection(root: File): Selection? = published[root.absolutePath]
+    private fun publishSelection(root: File, record: List<String>?) {
+        if (record == null) published.remove(root.absolutePath)
+        else published[root.absolutePath] = Selection(record[0], record[1], record[2])
     }
     @Synchronized fun takeCleanupError(root: File): IOException? = cleanupErrors.remove(root.absolutePath)
     private fun collectAfterCommit(root: File) {
@@ -82,24 +93,33 @@ internal object ModelGenerationStore {
     }
 
     @Synchronized fun lease(root: File, packId: String, policy: ModelPolicy, policyDigest: String, engine: String): Lease? {
+        return leaseExpected(root, packId, policy, policyDigest, engine, null) { false }
+    }
+
+    /** Revalidates the exact selected generation under the store lock, on the worker. */
+    @Synchronized fun leaseExpected(root: File, packId: String, policy: ModelPolicy, policyDigest: String,
+        engine: String, expected: Selection?, cancelled: () -> Boolean): Lease? {
+        checkCancelled(cancelled)
         requireDigest(policyDigest)
         if (root.exists()) startup(root)
         val record = readRecord(root)?.first ?: return null
+        if (expected != null && expected != Selection(record[0], record[1], record[2])) return null
         if (record[0] != packId || record[2] != policyDigest) return null
         val pack = try { policy.resolve(record[0]) } catch (_: IllegalArgumentException) { return null }
         if (pack.engine != engine || !record[1].startsWith(generationId(pack) + "-")) return null
         val directory = File(root, record[1])
-        verify(directory, pack)
+        verify(directory, pack, cancelled)
         val key = directory.canonicalPath
         leases[key] = (leases[key] ?: 0) + 1
         return Lease(pack, directory, key, root)
     }
 
     @Synchronized fun remove(root: File) {
-        if (!root.exists()) return
+        if (!root.exists()) { published.remove(root.absolutePath); return }
         requirePlainDirectory(root)
         val record = File(root, "active")
         if (record.exists() && !record.delete()) throw IOException("cannot remove activation")
+        published.remove(root.absolutePath)
         collectAfterCommit(root)
     }
 
@@ -148,6 +168,7 @@ internal object ModelGenerationStore {
             publishFault("record")
             checkCancelled(cancelled)
             if (!temporary.renameTo(File(root, "active"))) throw IOException("cannot publish activation")
+            publishSelection(root, selected)
         } catch (error: Throwable) { failure = error; throw error }
         finally { if (temporary.exists() && !temporary.delete()) {
             val cleanup = IOException("cannot remove incomplete activation")

@@ -1,3 +1,16 @@
 <resources>
   <string name="hardened_app_name" translatable="false">Collieglot Dev</string>
+  <string name="hardened_translate">Translate</string>
+  <string name="hardened_direction">Spanish to English</string>
+  <string name="hardened_preview">Review the selected text, then choose Translate.</string>
+  <string name="hardened_empty">No text selected.</string>
+  <string name="hardened_translating">Translating…</string>
+  <string name="hardened_missing_model">Spanish to English model is not installed. Install it in model setup when available.</string>
+  <string name="hardened_unsupported">This language is not supported by the installed model.</string>
+  <string name="hardened_timeout">Translation timed out. Try again.</string>
+  <string name="hardened_failed">Translation is unavailable. Try again.</string>
+  <item name="hardened_input" type="id" />
+  <item name="hardened_output" type="id" />
+  <item name="hardened_status" type="id" />
+  <item name="hardened_translate" type="id" />
 </resources>

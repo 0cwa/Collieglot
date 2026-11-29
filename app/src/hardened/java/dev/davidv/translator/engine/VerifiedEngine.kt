@@ -18,7 +18,7 @@ internal fun interface VerifiedNativeLoader {
 /** Only the loader may throw this after proving that constructor cleanup completed. */
 internal class NativeLoadRejected : Exception()
 internal enum class EngineFailure { LOAD, TRANSLATE, CLOSED, SHUTDOWN }
-internal class EngineException(val failure: EngineFailure) : Exception()
+internal class EngineException(val failure: EngineFailure, val ownershipUncertain: Boolean = false) : Exception()
 
 internal class VerifiedEngine private constructor(
     private val lease: ModelGenerationStore.Lease,
@@ -109,10 +109,12 @@ internal class VerifiedEngine private constructor(
                 } catch (_: NativeLoadRejected) {
                     lease.close()
                     throw EngineException(EngineFailure.LOAD)
+                } catch (_: Throwable) {
+                    throw EngineException(EngineFailure.LOAD, ownershipUncertain = true)
                 }
                 return VerifiedEngine(lease, engine)
             } catch (error: EngineException) { throw error }
-            catch (_: Throwable) { throw EngineException(EngineFailure.LOAD) }
+            catch (_: Throwable) { throw EngineException(EngineFailure.LOAD, ownershipUncertain = true) }
         }
     }
 }
