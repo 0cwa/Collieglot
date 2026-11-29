@@ -171,8 +171,6 @@ class ModelSetupActivity : ComponentActivity() {
                             if (!file.createNewFile()) throw IOException()
                             files[role] = file
                             val fd = handles[index].fileDescriptor
-                            val flags = android.system.Os.fcntlInt(fd, android.system.OsConstants.F_GETFL, 0)
-                            android.system.Os.fcntlInt(fd, android.system.OsConstants.F_SETFL, flags or android.system.OsConstants.O_NONBLOCK)
                             val input = cancellableInput(fd) { coroutineContext.ensureActive() }
                             file.outputStream().use { output ->
                                 copyBounded(input, output, limit) { coroutineContext.ensureActive() }
