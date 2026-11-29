@@ -41,7 +41,7 @@ class StalledDocumentProvider : ContentProvider() {
     Thread({
       try {
         if (uri.lastPathSegment == "file") Thread.sleep(15_000)
-        else context!!.assets.open("setup-wire/${uri.lastPathSegment}.gz").use { input ->
+        else context!!.assets.open("setup-wire/${uri.lastPathSegment}.wire").use { input ->
           ParcelFileDescriptor.AutoCloseOutputStream(write).use { output -> input.copyTo(output) }
         }
       } finally { try { write.close() } catch (_: java.io.IOException) {} }
@@ -220,7 +220,7 @@ class ModelSetupDeviceTest {
       )
       hashes.forEach { (role, expected) ->
         val digest = java.security.MessageDigest.getInstance("SHA-256")
-        instrumentation.context.assets.open("setup-wire/$role.gz").use { input ->
+        instrumentation.context.assets.open("setup-wire/$role.wire").use { input ->
           val buffer = ByteArray(65536)
           while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
         }
