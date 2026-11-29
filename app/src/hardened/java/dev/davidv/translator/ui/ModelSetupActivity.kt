@@ -23,17 +23,36 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal class SetupSelection : ViewModel() { val selected = mutableListOf<Uri>() }
+internal class SetupSelection : ViewModel() { val selected = mutableListOf<Uri>(); var pickerPending = false }
 
 /** The only inputs are selected through the system picker, one approved role at a time. */
 class ModelSetupActivity : ComponentActivity() {
-    companion object { private val installing = java.util.concurrent.atomic.AtomicBoolean(false) }
+    companion object {
+        private val installing = java.util.concurrent.atomic.AtomicBoolean(false)
+        private val busy = kotlinx.coroutines.flow.MutableStateFlow(false)
+        private fun acquire(): Boolean {
+            if (!installing.compareAndSet(false, true)) return false
+            busy.value = true
+            return true
+        }
+        private fun release() { installing.set(false); busy.value = false }
+    }
     private val roles = listOf("model", "shortlist", "vocabulary")
-    private val selected get() = ViewModelProvider(this)[SetupSelection::class.java].selected
+    private val selection get() = ViewModelProvider(this)[SetupSelection::class.java]
+    private val selected get() = selection.selected
+    private var discardResult = false
+    private var waitingForInstall = false
     private val openSignal = android.os.CancellationSignal()
     private lateinit var status: TextView
     private lateinit var choose: Button
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        selection.pickerPending = false
+        if (discardResult) {
+            discardResult = false
+            selected.clear()
+            render("Setup was interrupted. Choose the model file again.")
+            return@registerForActivityResult
+        }
         if (uri == null) { selected.clear(); render("Setup cancelled. Choose the files to try again."); return@registerForActivityResult }
         selected.add(uri)
         if (selected.size < roles.size) render("Choose the ${roles[selected.size]} file.")
@@ -43,8 +62,12 @@ class ModelSetupActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
+        discardResult = shouldDiscardRestoredResult(
+            savedInstanceState?.getInt("selection_count", 0) ?: 0,
+            selected.isNotEmpty(), savedInstanceState?.getBoolean("picker_pending") ?: false
+        )
         status = TextView(this).apply { textSize = 16f; accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE }
-        choose = Button(this).apply { setText(R.string.model_setup_choose); setOnClickListener { picker.launch(arrayOf("application/octet-stream", "application/gzip", "*/*")) } }
+        choose = Button(this).apply { setText(R.string.model_setup_choose); setOnClickListener { selection.pickerPending = true; picker.launch(arrayOf("application/octet-stream", "application/gzip", "*/*")) } }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val padding = (24 * resources.displayMetrics.density).toInt()
@@ -66,11 +89,33 @@ class ModelSetupActivity : ComponentActivity() {
             addView(Button(context).apply { setText(R.string.model_setup_cancel); setOnClickListener { finish() } })
         }
         setContentView(ScrollView(this).apply { addView(layout) })
-        if (installing.compareAndSet(false, true)) {
+        if (acquire()) {
             try { cleanImports() } catch (_: Exception) { choose.isEnabled = false; render("Could not clean up model files."); return }
-            finally { installing.set(false) }
-        } else { choose.isEnabled = false; render("Another setup is in progress."); return }
-        render("Choose the ${roles.getOrElse(selected.size) { "model" }} file.")
+            finally { release() }
+            render("Choose the ${roles.getOrElse(selected.size) { "model" }} file.")
+        } else {
+            waitingForInstall = true
+            choose.isEnabled = false
+            render("Finishing the previous setup…")
+        }
+        lifecycleScope.launch {
+            busy.collect { active ->
+                if (!active && waitingForInstall) {
+                    waitingForInstall = false
+                    try {
+                        if (!acquire()) { waitingForInstall = true; return@collect }
+                        try { cleanImports() } finally { release() }
+                        choose.isEnabled = true
+                        render("Choose the model file.")
+                    } catch (_: Exception) { render("Could not clean up model files.") }
+                }
+            }
+        }
+    }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("selection_count", selected.size)
+        outState.putBoolean("picker_pending", selection.pickerPending)
+        super.onSaveInstanceState(outState)
     }
     override fun onDestroy() { openSignal.cancel(); super.onDestroy() }
 
@@ -85,7 +130,7 @@ class ModelSetupActivity : ComponentActivity() {
     }
     private fun render(message: String) { status.text = message }
     private fun removeModel() {
-        if (!installing.compareAndSet(false, true)) { render("Another setup is in progress."); return }
+        if (!acquire()) { render("Another setup is in progress."); return }
         choose.isEnabled = false
         lifecycleScope.launch {
             try {
@@ -93,11 +138,11 @@ class ModelSetupActivity : ComponentActivity() {
                 render("Model removed. Choose the files to install it again.")
             } catch (_: kotlinx.coroutines.CancellationException) { throw kotlinx.coroutines.CancellationException() }
             catch (_: Exception) { render("Could not remove the model. Try again.") }
-            finally { installing.set(false); choose.isEnabled = true }
+            finally { release(); choose.isEnabled = true }
         }
     }
     private fun install() {
-        if (!installing.compareAndSet(false, true)) { render("Another setup is in progress."); return }
+        if (!acquire()) { render("Another setup is in progress."); return }
         choose.isEnabled = false
         render("Verifying and installing the model…")
         val inputs = selected.toList()
@@ -148,7 +193,7 @@ class ModelSetupActivity : ComponentActivity() {
                 render("Model installed and verified. Return to translation.")
             } catch (_: kotlinx.coroutines.CancellationException) { throw kotlinx.coroutines.CancellationException() }
             catch (_: Exception) { choose.isEnabled = true; render("Model setup failed. Check the selected files and try again.") }
-            finally { installing.set(false); choose.isEnabled = true }
+            finally { release(); choose.isEnabled = true }
         }
     }
 }
@@ -188,3 +233,6 @@ internal fun copyBounded(input: java.io.InputStream, output: java.io.OutputStrea
     }
     if (count != limit) throw IOException()
 }
+
+internal fun shouldDiscardRestoredResult(savedCount: Int, hasSelection: Boolean, pending: Boolean): Boolean =
+    savedCount > 0 && !hasSelection && pending

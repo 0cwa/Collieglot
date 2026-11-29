@@ -8,6 +8,12 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class ModelSetupTest {
+    @Test fun discardsResultIfProcessLostEarlierRoles() {
+        org.junit.Assert.assertTrue(shouldDiscardRestoredResult(1, false, true))
+        org.junit.Assert.assertFalse(shouldDiscardRestoredResult(1, true, true))
+        org.junit.Assert.assertFalse(shouldDiscardRestoredResult(0, false, true))
+        org.junit.Assert.assertFalse(shouldDiscardRestoredResult(1, false, false))
+    }
     @Test fun acceptsExactLength() {
         val output = ByteArrayOutputStream()
         copyBounded(ByteArrayInputStream(byteArrayOf(1, 2, 3)), output, 3) {}
