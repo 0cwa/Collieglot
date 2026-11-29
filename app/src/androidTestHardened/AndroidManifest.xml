@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <permission android:name="org.collieglot.translator.dev.test.READ_FIXTURE" android:protectionLevel="signature" />
+    <application>
+        <provider android:name="dev.davidv.translator.privacy.StalledDocumentProvider"
+            android:authorities="org.collieglot.translator.dev.test.stalled"
+            android:readPermission="org.collieglot.translator.dev.test.READ_FIXTURE"
+            android:grantUriPermissions="true"
+            android:exported="true" />
+    </application>
+</manifest>
