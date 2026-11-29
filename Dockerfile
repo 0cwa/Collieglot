@@ -1,4 +1,4 @@
-FROM registry.gitlab.com/fdroid/fdroidserver:buildserver
+FROM registry.gitlab.com/fdroid/fdroidserver@sha256:1ea8bef1820bff06c2974e31b4fc4c79c364cd24231b86e71fa4b926797e0dac
 
 ENV ANDROID_SDK_ROOT=/opt/android-sdk
 ENV ANDROID_NDK_VERSION=28.0.13004108
@@ -7,7 +7,15 @@ ENV PATH=$PATH:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/plat
 
 USER root
 
-RUN apt-get update && \
+# Keep package resolution fixed as well as the base image. APT verifies the
+# signed snapshot metadata; historical metadata needs its expiry check disabled.
+RUN rm -f /etc/apt/sources.list.d/* && \
+    printf '%s\n' \
+      'deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/20261129T000000Z trixie main' \
+      'deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/20261129T000000Z trixie-updates main' \
+      'deb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/20261129T000000Z trixie-security main' \
+      > /etc/apt/sources.list && \
+    apt-get update && \
     apt-get install -y \
         make \
         g++ \
@@ -29,7 +37,7 @@ ENV PATH="$CARGO_HOME/bin:$PATH"
 
 RUN mkdir -p /home/vagrant && \
     rustup default 1.88.0 && \
-    rustup target add aarch64-linux-android x86_64-linux-android armv7-linux-androideabi && \
+    rustup target add aarch64-linux-android x86_64-linux-android armv7-linux-androideabi i686-linux-android && \
     cargo install cargo-ndk@4.1.2 --locked && \
     chmod -R a+rwX /home/vagrant
 

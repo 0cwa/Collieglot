@@ -46,6 +46,7 @@ jni = { version = "0.21", default-features = false }
 [dependencies.translator]
 default-features = false
 git = "https://github.com/DavidVentura/translator-rs.git"
+rev = "b0407afbb09501764635576ad568f27260489470"
 # path = "/home/david/git/translator-rs"
 features = ["uniffi", "html"]
 

@@ -10,7 +10,7 @@ path = "src/lib.rs"
 
 [dependencies]
 jni = { version = "0.21", default-features = false }
-translator-convert = { git = "https://github.com/DavidVentura/translator-rs.git" }
+translator-convert = { git = "https://github.com/DavidVentura/translator-rs.git", rev = "27f5d691d5e5ed158227d8e1deeec271c70c5f3d" }
 # translator-convert = { path = "/home/david/git/translator-rs/crates/translator-convert" }
 
 # [patch."https://github.com/DavidVentura/mnn-sys"]

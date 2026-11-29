@@ -1,0 +1,181 @@
+[slimt-sys-0b08252f2c5bc00b/06e2c00]
+ fdc0f98706b193bf17cb419f2fe08bf1d9913607 vendor/slimt (heads/master)
+ c04e5e52ae6b144f74ac032652e3c538bda15c9b vendor/slimt/3rd-party/ruy (heads/master)
+ 082deffc80ce517f81dc2f3aebe6ba671fcd09c9 vendor/slimt/3rd-party/ruy/third_party/cpuinfo (heads/master)
+ 6c58c11d5497b6ee1df3cb400ce30deb72fc28c0 vendor/slimt/3rd-party/ruy/third_party/googletest (heads/master)
+ 8cbdf13794284c30877936f91c6f31e2c1d5aef7 vendor/slimt/3rd-party/sentencepiece (heads/master)
+
+[mnn-sys-af3c63a91f60a724/01b736b]
+ d75e0d9b941913576ec9271c4456a03f640d5566 3rd_party/MNN (heads/master)
+
+[mnn-sys-af3c63a91f60a724/9c0d452]
+ 670ea4f1f745de242f008a6e1f800cef7bd64dee 3rd_party/MNN (heads/master)
+
+[piper-rs-6a9cd95d41219bdc/60b8dae]
+ d7b26b545cef4b1e7cac8923af2e560cbd7c93e2 crates/espeak-rs-sys/espeak-ng (heads/master)
+
+[mupdf-rs-452aca021f5bf0bc/6f695fa]
+ ef017f6ad65ea02efd006f387131bfeed1b18886 mupdf-sys/mupdf (heads/master)
+ 2523f3314501aa5c90e561922b2e668b3ccee26e mupdf-sys/mupdf/thirdparty/brotli (heads/master)
+ f43c6fbb2dbdf68dfdd0f0c3399e3711a621614a mupdf-sys/mupdf/thirdparty/curl (heads/master)
+ 8750ac39c30a0d65119b426b5a491c5b8e8bf674 mupdf-sys/mupdf/thirdparty/extract (heads/master)
+ d5e2256d571b3ef66fb60716c99e35e9d3e570a2 mupdf-sys/mupdf/thirdparty/freeglut (heads/master)
+ 42608f77f20749dd6ddc9e0536788eaad70ea4b5 mupdf-sys/mupdf/thirdparty/freetype (heads/master)
+ 72dfcc858c040c54a6a0b88fcb7e70ee186d3167 mupdf-sys/mupdf/thirdparty/freetype/subprojects/dlg (heads/master)
+ 61bd4e736c3b342e592f65be0d65ec6a0acd8dcb mupdf-sys/mupdf/thirdparty/gumbo-parser (heads/master)
+ ff8031d14b30d7c1b10fa3466d5f7c458837647b mupdf-sys/mupdf/thirdparty/harfbuzz (heads/master)
+ b5250e7767930e68c31218fdfcddda14c8bd0f33 mupdf-sys/mupdf/thirdparty/jbig2dec (heads/master)
+ f75fad71d53efd58d7312bea21c2bedca0b9e6da mupdf-sys/mupdf/thirdparty/lcms2 (heads/master)
+ 0dc051249fa596016310e6d1509518fd34be4f63 mupdf-sys/mupdf/thirdparty/leptonica (heads/master)
+ 7fe42a89507fac623fadf0c68fd1b10ebef66a23 mupdf-sys/mupdf/thirdparty/libjpeg (heads/master)
+ 32064e10caa45e68fc87331ca53d042049cc9396 mupdf-sys/mupdf/thirdparty/mujs (heads/master)
+ 5781f7478694c78e7a245dc21fe7fa6f65bf3b96 mupdf-sys/mupdf/thirdparty/openjpeg (heads/master)
+ 4a25c1f7280654545557d077b96dc14026c45c1f mupdf-sys/mupdf/thirdparty/tesseract (heads/master)
+ 7a9fdd6cd00cd5bfd0082705d934c13ef84f25e1 mupdf-sys/mupdf/thirdparty/zint (heads/master)
+ 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf mupdf-sys/mupdf/thirdparty/zlib (heads/master)
+ 742aef959e12a41eda494df78fd567c2e715ff57 mupdf-sys/mupdf/thirdparty/zxing-cpp (heads/master)
+
+[slimt-sys-0b08252f2c5bc00b/06e2c00/./.gitmodules]
+[submodule "vendor/slimt"]
+	path = vendor/slimt
+	url = https://github.com/DavidVentura/slimt.git
+	branch = main
+
+[slimt-sys-0b08252f2c5bc00b/06e2c00/vendor/slimt/.gitmodules]
+[submodule "deps/sentencepiece"]
+	path = 3rd-party/sentencepiece
+	url = https://github.com/browsermt/sentencepiece.git
+[submodule "3rd-party/ruy"]
+	path = 3rd-party/ruy
+	url = https://github.com/google/ruy
+
+[slimt-sys-0b08252f2c5bc00b/06e2c00/vendor/slimt/3rd-party/ruy/.gitmodules]
+[submodule "googletest"]
+	path = third_party/googletest
+	url = https://github.com/google/googletest
+[submodule "cpuinfo"]
+	path = third_party/cpuinfo
+	url = https://github.com/pytorch/cpuinfo
+
+[mnn-sys-af3c63a91f60a724/01b736b/./.gitmodules]
+[submodule "3rd_party/MNN"]
+	path = 3rd_party/MNN
+	url = https://github.com/alibaba/MNN.git
+	shallow = true
+
+[mnn-sys-af3c63a91f60a724/9c0d452/./.gitmodules]
+[submodule "3rd_party/MNN"]
+	path = 3rd_party/MNN
+	url = https://github.com/alibaba/MNN.git
+	shallow = true
+
+[piper-rs-6a9cd95d41219bdc/60b8dae/./.gitmodules]
+[submodule "crates/espeak-rs/sys/espeak-ng"]
+	path = crates/espeak-rs-sys/espeak-ng
+	url = https://github.com/espeak-ng/espeak-ng
+	shallow = true
+
+[mupdf-rs-452aca021f5bf0bc/6f695fa/./.gitmodules]
+[submodule "mupdf-sys/mupdf"]
+	path = mupdf-sys/mupdf
+	url = https://github.com/DavidVentura/mupdf.git
+
+[mupdf-rs-452aca021f5bf0bc/6f695fa/mupdf-sys/mupdf/.gitmodules]
+[submodule "thirdparty/jbig2dec"]
+	path = thirdparty/jbig2dec
+	url = https://github.com/ArtifexSoftware/jbig2dec.git
+	shallow = true
+[submodule "thirdparty/mujs"]
+	path = thirdparty/mujs
+	url = https://github.com/ArtifexSoftware/mujs.git
+	shallow = true
+[submodule "thirdparty/freetype"]
+	path = thirdparty/freetype
+	url = https://github.com/ArtifexSoftware/thirdparty-freetype2.git
+	branch = artifex
+	shallow = true
+[submodule "thirdparty/gumbo-parser"]
+	path = thirdparty/gumbo-parser
+	url = https://github.com/ArtifexSoftware/thirdparty-gumbo-parser.git
+	branch = artifex
+	shallow = true
+[submodule "thirdparty/harfbuzz"]
+	path = thirdparty/harfbuzz
+	url = https://github.com/ArtifexSoftware/thirdparty-harfbuzz.git
+	branch = artifex
+	shallow = true
+[submodule "thirdparty/jpeg"]
+	path = thirdparty/libjpeg
+	url = https://github.com/ArtifexSoftware/thirdparty-libjpeg.git
+	branch = artifex
+	shallow = true
+[submodule "thirdparty/lcms2"]
+	path = thirdparty/lcms2
+	url = https://github.com/ArtifexSoftware/thirdparty-lcms2.git
+	branch = artifex
+	shallow = true
+[submodule "thirdparty/openjpeg"]
+	path = thirdparty/openjpeg
+	url = https://github.com/ArtifexSoftware/thirdparty-openjpeg.git
+	branch = artifex
+	shallow = true
+[submodule "thirdparty/zlib"]
+	path = thirdparty/zlib
+	url = https://github.com/ArtifexSoftware/thirdparty-zlib.git
+	branch = artifex
+	shallow = true
+[submodule "thirdparty/curl"]
+	path = thirdparty/curl
+	url = https://github.com/ArtifexSoftware/thirdparty-curl.git
+	branch = artifex
+	shallow = true
+[submodule "thirdparty/freeglut"]
+	path = thirdparty/freeglut
+	url = https://github.com/ArtifexSoftware/thirdparty-freeglut.git
+	branch = artifex
+	shallow = true
+[submodule "thirdparty/tesseract"]
+	path = thirdparty/tesseract
+	url = https://github.com/ArtifexSoftware/thirdparty-tesseract.git
+	branch = artifex
+	shallow = true
+[submodule "thirdparty/leptonica"]
+	path = thirdparty/leptonica
+	url = https://github.com/ArtifexSoftware/thirdparty-leptonica.git
+	branch = artifex
+	shallow = true
+[submodule "thirdparty/extract"]
+	path = thirdparty/extract
+	url = https://github.com/ArtifexSoftware/extract.git
+	branch = artifex
+	shallow = true
+[submodule "thirdparty/zxing-cpp"]
+	path = thirdparty/zxing-cpp
+	url = https://github.com/ArtifexSoftware/thirdparty-zxing-cpp.git
+	branch = artifex
+	shallow = true
+[submodule "thirdparty/zint"]
+	path = thirdparty/zint
+	url = https://github.com/ArtifexSoftware/thirdparty-zint.git
+	branch = artifex
+	shallow = true
+[submodule "thirdparty/brotli"]
+	path = thirdparty/brotli
+	url = https://github.com/ArtifexSoftware/thirdparty-brotli.git
+	branch = artifex
+	shallow = true
+
+[mupdf-rs-452aca021f5bf0bc/6f695fa/mupdf-sys/mupdf/thirdparty/freetype/.gitmodules]
+[submodule "dlg"]
+	path = subprojects/dlg
+	url = https://github.com/nyorain/dlg.git
+
+[rust-cld2-d0ee0bae5f43fb57/2bca970]
+ ba50b71e4388ebd60169037b1e60ca18d310a30a cld2-sys/cld2 (heads/master)
+
+[rust-cld2-d0ee0bae5f43fb57/2bca970/./.gitmodules]
+[submodule "cld2-sys/cld2"]
+	path = cld2-sys/cld2
+	url = https://github.com/emk/cld2
+	branch = for-rust-cld2
+	shallow = true
