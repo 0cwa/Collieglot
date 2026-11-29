@@ -1,3 +1,7 @@
+import groovy.json.JsonSlurper
+import java.io.ByteArrayOutputStream
+import java.nio.file.Files
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.android)
@@ -181,49 +185,99 @@ val abiToCargoTarget =
   )
 
 val cargoProfileArgs = listOf("--release")
+data class CargoTools(val rustc: Provider<String>, val cargo: Provider<String>, val ndk: Provider<String>)
+
+fun cargoTools(root: File) = CargoTools(
+  providers.exec { workingDir(root); commandLine("rustc", "--version", "--verbose") }.standardOutput.asText,
+  providers.exec { workingDir(root); commandLine("cargo", "--version") }.standardOutput.asText,
+  providers.exec { workingDir(root); commandLine("cargo", "ndk", "--version") }.standardOutput.asText,
+)
+
+val bindingsTools = cargoTools(bindingsRootDir)
+val converterRootDir = file("src/main/model-converter")
+val converterTools = cargoTools(converterRootDir)
+val bindgenTools = cargoTools(bindingsBindgenRootDir)
+
+fun verifyCargoLock(root: File) {
+  val output = ByteArrayOutputStream()
+  exec {
+    workingDir = root
+    commandLine("cargo", "metadata", "--locked", "--format-version", "1")
+    standardOutput = output
+  }
+  @Suppress("UNCHECKED_CAST")
+  val metadata = JsonSlurper().parseText(output.toString(Charsets.UTF_8.name())) as Map<String, Any>
+  @Suppress("UNCHECKED_CAST")
+  val packages = metadata.getValue("packages") as List<Map<String, Any?>>
+  val localDependencies = packages.filter { it["source"] == null && File(it["manifest_path"] as String).parentFile.canonicalFile != root.canonicalFile }
+  check(localDependencies.isEmpty()) { "Local Cargo dependencies are not allowed: ${localDependencies.map { it["name"] }}" }
+}
+
+// Cargo merges configuration from every ancestor and CARGO_HOME. Do not let
+// an untracked machine configuration change the graph or compiler in builds.
+val checkCargoEnvironment = tasks.register("checkCargoEnvironment") {
+  doLast {
+    val cargoHomeValue = System.getenv("CARGO_HOME")
+    check(cargoHomeValue == null || (cargoHomeValue.isNotBlank() && File(cargoHomeValue).isAbsolute)) {
+      "CARGO_HOME must be a nonempty absolute path"
+    }
+    val cargoHome = if (cargoHomeValue != null) {
+      File(cargoHomeValue)
+    } else {
+      val home = File(System.getenv("HOME") ?: error("HOME is required"))
+      check(home.isAbsolute) { "HOME must be an absolute path" }
+      home.resolve(".cargo")
+    }
+    val roots = listOf(bindingsRootDir, converterRootDir, bindingsBindgenRootDir)
+    val allowed = roots.take(2).map { it.resolve(".cargo/config.toml").absoluteFile.normalize() }.toSet()
+    val allowedResolved = roots.take(2).map { it.resolve(".cargo/config.toml").canonicalFile }.toSet()
+    val directories = roots.flatMap { root -> generateSequence(root) { it.parentFile }.toList() }
+      .map { it.resolve(".cargo") } + cargoHome
+    directories.distinct().forEach { directory ->
+      listOf("config", "config.toml").forEach { name ->
+        val config = directory.resolve(name)
+        val permitted = config.absoluteFile.normalize() in allowed &&
+          config.canonicalFile in allowedResolved &&
+          !Files.isSymbolicLink(config.toPath()) && !Files.isSymbolicLink(directory.toPath())
+        check(permitted || !config.exists()) { "Uncontrolled Cargo configuration: $config" }
+      }
+    }
+    val forbiddenEnv = System.getenv().keys.filter {
+      (it.startsWith("CARGO_") && it != "CARGO_HOME") ||
+        listOf("CC_", "CXX_", "AR_", "CFLAGS_", "CXXFLAGS_", "CXXSTDLIB_", "CRATE_CC_", "CMAKE_", "PKG_CONFIG_", "BINDGEN_EXTRA_CLANG_ARGS_", "HOST_", "TARGET_").any(it::startsWith) || it in setOf(
+        "RUSTFLAGS", "RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER",
+        "CC", "CXX", "AR", "AS", "CFLAGS", "CXXFLAGS", "CXXSTDLIB", "LDFLAGS", "CMAKE", "CMAKE_TOOLCHAIN_FILE",
+        "CPATH", "CPLUS_INCLUDE_PATH", "C_INCLUDE_PATH", "OBJC_INCLUDE_PATH", "LIBRARY_PATH", "BINDGEN_EXTRA_CLANG_ARGS",
+        "LIBCLANG_PATH", "CLANG_PATH", "LD_LIBRARY_PATH", "LD_PRELOAD", "RUSTC_BOOTSTRAP", "RUSTDOCFLAGS",
+        "CCC_OVERRIDE_OPTIONS", "HOST_CFLAGS", "TARGET_CFLAGS", "HOST_CXXFLAGS", "TARGET_CXXFLAGS",
+        "HOST_CC", "TARGET_CC", "HOST_CXX", "TARGET_CXX", "HOST_AR", "TARGET_AR",
+      )
+    }
+    check(forbiddenEnv.isEmpty()) { "Uncontrolled Cargo environment: ${forbiddenEnv.sorted()}" }
+    listOf(bindingsTools, converterTools, bindgenTools).forEach { tools ->
+      check(tools.rustc.get().startsWith("rustc 1.88.0 ")) { "Rust 1.88.0 is required" }
+      check(tools.cargo.get().startsWith("cargo 1.88.0 ")) { "Cargo 1.88.0 is required" }
+      check(tools.ndk.get().trim() == "cargo-ndk 4.1.2") { "cargo-ndk 4.1.2 is required" }
+    }
+  }
+}
 
 val abiToBindingsTask =
   abiToCargoTarget.mapValues { (abi, cargoTarget) ->
     val taskSuffix = abiToTaskSuffix.getValue(abi)
     tasks.register("buildBindings$taskSuffix") {
       group = "build"
+      dependsOn(checkCargoEnvironment)
       description = "Build Rust bindings library for $abi"
       inputs.file(bindingsRootDir.resolve("Cargo.toml"))
       inputs.file(bindingsRootDir.resolve("Cargo.lock"))
       inputs.file(bindingsRootDir.resolve(".cargo/config.toml"))
       inputs.dir(bindingsRootDir.resolve("src"))
 
-      // Local-dev convenience: auto-discover any `path = "..."`
-      // dependency in Cargo.toml and watch its `src/` so editing the
-      // path-deped crate (typically translator-rs in a sibling
-      // checkout) invalidates this task without a manual cache-bust.
-      // CI uses git deps — the parsed paths don't exist there, so the
-      // inputs.dir calls are skipped and behaviour is unchanged.
-      val cargoTomlText = bindingsRootDir.resolve("Cargo.toml").readText()
-      // Matches both `path = "..."` (own-line dep) and the inline
-      // `name = { path = "..." }` form used by [patch] overrides; the
-      // leading anchor still skips commented-out lines.
-      val pathDepRegex = Regex("""(?m)^\s*(?:[A-Za-z0-9_-]+\s*=\s*\{\s*)?path\s*=\s*"([^"]+)"""")
-      pathDepRegex.findAll(cargoTomlText).forEach { match ->
-        val raw = match.groupValues[1]
-        val resolved =
-          if (File(raw).isAbsolute) File(raw) else bindingsRootDir.resolve(raw).normalize()
-        val srcDir = resolved.resolve("src")
-        if (srcDir.exists()) {
-          inputs.dir(srcDir)
-          val depCargo = resolved.resolve("Cargo.toml")
-          if (depCargo.exists()) inputs.file(depCargo)
-        }
-        resolved.resolve("crates").listFiles()?.forEach { crate ->
-          val crateSrc = crate.resolve("src")
-          if (crateSrc.exists()) {
-            inputs.dir(crateSrc)
-            val crateCargo = crate.resolve("Cargo.toml")
-            if (crateCargo.exists()) inputs.file(crateCargo)
-          }
-        }
-      }
       inputs.property("cargoTarget", cargoTarget)
+      inputs.property("rustcVersion", bindingsTools.rustc)
+      inputs.property("cargoVersion", bindingsTools.cargo)
+      inputs.property("cargoNdkVersion", bindingsTools.ndk)
       inputs.property("androidApi", bindingsAndroidApi)
       inputs.property("androidNdkRoot", ndk)
       inputs.property("cargoEncodedRustflags", cargoEncodedRustflags(abi))
@@ -232,6 +286,9 @@ val abiToBindingsTask =
       outputs.file(File(jniLibAbiDir(abi), "libc++_shared.so"))
 
       doLast {
+        // cargo-ndk invokes cargo metadata before forwarding build arguments.
+        // Check the lock first so that metadata cannot silently update it.
+        verifyCargoLock(bindingsRootDir)
         exec {
           workingDir = bindingsRootDir
           environment("ANDROID_NDK_ROOT", ndk)
@@ -251,6 +308,7 @@ val abiToBindingsTask =
             "ndk",
             "build",
             "--lib",
+            "--locked",
             "--target",
             cargoTarget,
             *cargoProfileArgs.toTypedArray(),
@@ -274,40 +332,22 @@ tasks.register("buildBindingsAll") {
 // Separate cdylib for the on-device ONNX->MNN migration converter. It links the
 // MNN converter (full protobuf), which cannot share a binary with slimt's
 // sentencepiece (protobuf-lite), so it must NOT be part of libbindings.so.
-val converterRootDir = file("src/main/model-converter")
-
 val abiToConverterTask =
   abiToCargoTarget.mapValues { (abi, cargoTarget) ->
     val taskSuffix = abiToTaskSuffix.getValue(abi)
     tasks.register("buildModelConverter$taskSuffix") {
       group = "build"
       description = "Build the ONNX->MNN converter library for $abi"
+      dependsOn(checkCargoEnvironment)
       inputs.file(converterRootDir.resolve("Cargo.toml"))
+      inputs.file(converterRootDir.resolve("Cargo.lock"))
       inputs.file(converterRootDir.resolve(".cargo/config.toml"))
       inputs.dir(converterRootDir.resolve("src"))
 
-      val cargoTomlText = converterRootDir.resolve("Cargo.toml").readText()
-      val pathDepRegex = Regex("""(?m)^\s*(?:[A-Za-z0-9_-]+\s*=\s*\{\s*)?path\s*=\s*"([^"]+)"""")
-      pathDepRegex.findAll(cargoTomlText).forEach { match ->
-        val raw = match.groupValues[1]
-        val resolved =
-          if (File(raw).isAbsolute) File(raw) else converterRootDir.resolve(raw).normalize()
-        val srcDir = resolved.resolve("src")
-        if (srcDir.exists()) {
-          inputs.dir(srcDir)
-          val depCargo = resolved.resolve("Cargo.toml")
-          if (depCargo.exists()) inputs.file(depCargo)
-        }
-        resolved.resolve("crates").listFiles()?.forEach { crate ->
-          val crateSrc = crate.resolve("src")
-          if (crateSrc.exists()) {
-            inputs.dir(crateSrc)
-            val crateCargo = crate.resolve("Cargo.toml")
-            if (crateCargo.exists()) inputs.file(crateCargo)
-          }
-        }
-      }
       inputs.property("cargoTarget", cargoTarget)
+      inputs.property("rustcVersion", converterTools.rustc)
+      inputs.property("cargoVersion", converterTools.cargo)
+      inputs.property("cargoNdkVersion", converterTools.ndk)
       inputs.property("androidApi", bindingsAndroidApi)
       inputs.property("androidNdkRoot", ndk)
       inputs.property("cargoEncodedRustflags", cargoEncodedRustflags(abi))
@@ -317,6 +357,11 @@ val abiToConverterTask =
       outputs.file(File(jniLibAbiDir(abi), "libmodel_converter.so"))
 
       doLast {
+        verifyCargoLock(converterRootDir)
+        val converterOutput = layout.buildDirectory.dir("native-converter/$abi").get().asFile
+        check(!converterOutput.exists() || converterOutput.deleteRecursively()) {
+          "Could not clear converter staging directory: $converterOutput"
+        }
         exec {
           workingDir = converterRootDir
           environment("ANDROID_NDK_ROOT", ndk)
@@ -334,6 +379,7 @@ val abiToConverterTask =
             "ndk",
             "build",
             "--lib",
+            "--locked",
             "--target",
             cargoTarget,
             *cargoProfileArgs.toTypedArray(),
@@ -341,8 +387,14 @@ val abiToConverterTask =
             bindingsAndroidApi.toString(),
             "--link-libcxx-shared",
             "--output-dir",
-            "../jniLibs",
+            converterOutput.absolutePath,
           )
+        }
+        val converterLibrary = File(converterOutput, "$abi/libmodel_converter.so")
+        check(converterLibrary.isFile) { "Cargo did not produce $converterLibrary" }
+        copy {
+          from(converterLibrary)
+          into(jniLibAbiDir(abi))
         }
       }
     }
@@ -370,11 +422,16 @@ val buildUniffiBindgen =
   tasks.register("buildUniffiBindgen", Exec::class) {
     group = "build"
     description = "Build the host uniffi-bindgen binary"
+    dependsOn(checkCargoEnvironment)
     workingDir = bindingsBindgenRootDir
     inputs.file(bindingsBindgenRootDir.resolve("Cargo.toml"))
+    inputs.file(bindingsBindgenRootDir.resolve("Cargo.lock"))
+    inputs.property("rustcVersion", bindgenTools.rustc)
+    inputs.property("cargoVersion", bindgenTools.cargo)
     inputs.dir(bindingsBindgenRootDir.resolve("src"))
     outputs.file(bindgenHostBinary)
-    commandLine("cargo", "build", "--release")
+    doFirst { verifyCargoLock(bindingsBindgenRootDir) }
+    commandLine("cargo", "build", "--release", "--locked")
   }
 
 val generatedBindingsDir = layout.buildDirectory.dir("generated/source/uniffi/kotlin")
