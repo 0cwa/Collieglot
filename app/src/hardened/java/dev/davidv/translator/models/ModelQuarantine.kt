@@ -15,7 +15,8 @@ import javax.net.ssl.SSLContext
 /** A source supplies bytes only. All commitments, names and URLs come from the policy. */
 internal fun interface ModelSource { fun open(asset: ModelAsset, deadlineNanos: Long): InputStream }
 internal enum class ModelRepresentation { WIRE, INSTALLED_LEGACY }
-internal class QuarantinedPack internal constructor(val directory: File, val pack: ModelPack) : Closeable {
+internal class QuarantinedPack internal constructor(val directory: File, val pack: ModelPack,
+    private val remove: (File) -> Boolean = { it.deleteRecursively() }) : Closeable {
     fun file(role: String): File {
         require(pack.assets.any { it.role == role })
         return File(directory, role)
@@ -23,7 +24,7 @@ internal class QuarantinedPack internal constructor(val directory: File, val pac
     private var closed = false
     override fun close() {
         if (closed) return
-        if (!directory.deleteRecursively()) throw IOException("cannot remove quarantine")
+        if (!remove(directory)) throw IOException("cannot remove quarantine")
         closed = true
     }
 }

@@ -193,6 +193,46 @@ class ModelTransportTest {
 }
 
 class AcquisitionGateTest {
+    @Test fun lateCleanupFailureIsReportedAndSlotReleased() {
+        val root = kotlin.io.path.createTempDirectory("late-cleanup").toFile()
+        val release = java.util.concurrent.CountDownLatch(1)
+        val reported = java.util.concurrent.CountDownLatch(1)
+        val gate = AcquisitionGate { reported.countDown() }
+        val pack = ModelPack("pack", "es", "en", "engine", emptyList())
+        try {
+            assertTrue(runCatching { gate.run(50, { false }) {
+                while (release.count > 0) { try { release.await() } catch (_: InterruptedException) {} }
+                QuarantinedPack(root, pack) { false }
+            } }.exceptionOrNull() is java.io.IOException)
+            release.countDown()
+            assertTrue(reported.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        } finally { release.countDown(); root.deleteRecursively() }
+    }
+    @Test fun cancellationIsSampledOncePerWait() {
+        val release = java.util.concurrent.CountDownLatch(1)
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        try {
+            val error = runCatching { AcquisitionGate().run(2000, { calls.incrementAndGet() == 1 }) {
+                while (release.count > 0) { try { release.await() } catch (_: InterruptedException) {} }
+                throw java.io.IOException("stopped")
+            } }.exceptionOrNull()
+            assertTrue(error is java.util.concurrent.CancellationException)
+        } finally { release.countDown() }
+    }
+    @Test fun cancellationPreservesPrimaryWhenResultCleanupFails() {
+        val root = kotlin.io.path.createTempDirectory("cleanup-error").toFile()
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val pack = ModelPack("pack", "es", "en", "engine", emptyList())
+        try {
+            val failure = runCatching { AcquisitionGate().run(2000, { cancelled.get() }) {
+                cancelled.set(true)
+                QuarantinedPack(root, pack) { false }
+            } }.exceptionOrNull()
+            assertTrue(failure is java.util.concurrent.CancellationException)
+            assertEquals(1, failure!!.suppressed.size)
+            assertTrue(failure.suppressed[0] is java.io.IOException)
+        } finally { root.deleteRecursively() }
+    }
     @Test fun throwingCancellationCallbackAbandonsWorker() {
         val root = kotlin.io.path.createTempDirectory("throwing-cancel").toFile()
         val release = java.util.concurrent.CountDownLatch(1)

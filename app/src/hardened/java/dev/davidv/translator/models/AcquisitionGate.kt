@@ -6,7 +6,7 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 
 /** One real worker at a time, including workers whose caller has stopped waiting. */
-internal class AcquisitionGate {
+internal class AcquisitionGate(private val reportLateCleanup: (Throwable) -> Unit = { it.printStackTrace() }) {
     private val slot = Semaphore(1)
     fun run(timeoutMillis: Long, cancelled: () -> Boolean, work: (() -> Boolean) -> QuarantinedPack): QuarantinedPack {
         if (!slot.tryAcquire()) throw IOException("another model acquisition is in progress")
@@ -15,7 +15,7 @@ internal class AcquisitionGate {
         var finished = false
         var result: QuarantinedPack? = null
         var failure: Throwable? = null
-        val worker = Thread {
+        val worker = try { Thread {
             var value: QuarantinedPack? = null
             var error: Throwable? = null
             try { value = work { synchronized(lock) { abandoned } || cancelled() } }
@@ -27,38 +27,28 @@ internal class AcquisitionGate {
                 lock.notifyAll()
                 late
             }
-            try { dispose?.close() } finally { slot.release() }
-        }
+            try { dispose?.close() } catch (cleanup: Throwable) { reportLateCleanup(cleanup) } finally { slot.release() }
+        } } catch (error: Throwable) { slot.release(); throw error }
         try { worker.start() } catch (e: Throwable) { slot.release(); throw e }
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
         try { synchronized(lock) {
             while (!finished) {
                 val remaining = deadline - System.nanoTime()
-                if (cancelled() || remaining <= 0) {
-                    abandoned = true
-                    worker.interrupt()
-                    throw if (cancelled()) CancellationException("model acquisition cancelled") else IOException("model acquisition deadline exceeded")
+                val stopped = cancelled()
+                if (stopped || remaining <= 0) {
+                    throw if (stopped) CancellationException("model acquisition cancelled") else IOException("model acquisition deadline exceeded")
                 }
                 try { lock.wait(minOf(100L, maxOf(1L, TimeUnit.NANOSECONDS.toMillis(remaining)))) }
                 catch (e: InterruptedException) {
-                    abandoned = true
-                    worker.interrupt()
                     Thread.currentThread().interrupt()
-                    val unclaimed = result
-                    result = null
-                    throw InterruptedResult(unclaimed)
+                    throw CancellationException("model acquisition interrupted")
                 }
             }
+            if (cancelled() || Thread.currentThread().isInterrupted) throw CancellationException("model acquisition cancelled")
+            if (System.nanoTime() >= deadline) throw IOException("model acquisition expired")
             failure?.let { throw it }
-            if (cancelled() || Thread.currentThread().isInterrupted || System.nanoTime() >= deadline) {
-                val expired = result
-                result = null
-                // Cleanup occurs after releasing the monitor below.
-                throw ExpiredResult(expired)
-            }
             return result ?: throw IOException("model acquisition failed")
-        } } catch (expired: ExpiredResult) { expired.pack?.close(); throw IOException("model acquisition expired") }
-        catch (interrupted: InterruptedResult) { interrupted.pack?.close(); throw CancellationException("model acquisition interrupted") }
+        } }
         catch (failure: Throwable) {
             val unclaimed = synchronized(lock) {
                 abandoned = true
@@ -72,7 +62,3 @@ internal class AcquisitionGate {
         }
     }
 }
-
-private class ExpiredResult(val pack: QuarantinedPack?) : Exception()
-
-private class InterruptedResult(val pack: QuarantinedPack?) : Exception()
