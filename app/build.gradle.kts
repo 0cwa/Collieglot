@@ -60,6 +60,8 @@ android {
         applicationId = "org.collieglot.translator.dev"
       }
     }
+    // Legacy builds share jniLibs with this profile; do not package a stale converter.
+    packaging.jniLibs.excludes += "**/libmodel_converter.so"
   }
 
   splits {
@@ -535,7 +537,7 @@ val generateUniffiBindings =
 
 tasks.named("preBuild") {
   dependsOn(bindingsTasks)
-  dependsOn(converterTasks)
+  if (!hardenedProfile) dependsOn(converterTasks)
   dependsOn(generateUniffiBindings)
 }
 
