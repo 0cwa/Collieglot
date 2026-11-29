@@ -1,0 +1,3 @@
+# Development identity and lineage
+
+Keep upstream packages and normal merge ancestry. Propose `org.collieglot.translator.dev` as a development application ID and derive any provider authorities from that ID; check the merged manifest and installed APK for collisions when the hardened profile exists. This is a proposal, not an implemented or globally reserved identity. Production package, name, signer and distribution remain explicit decisions. Keep changes small and attributable, record upstream base and retirement conditions, and review behavioral invariants after upstream merges. No remote creation or publication follows from local development.

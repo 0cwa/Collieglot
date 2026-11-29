@@ -1,0 +1,11 @@
+# Foundation evidence at 2026-11-29
+
+Selected baseline: `210261853a5d8a35bbceb08e83591a53a1a03756` (master). Stable `v0.8.7`, `e7716c6859e3d90b8883c667c1a3cfeef407df08`, is an ancestor. The six subsequent commits include SDK 36 and HTTP service lifecycle changes; choosing master preserves them. This checkout retains ordinary Git history; no namespace migration is proposed. Origin is `0cwa/offline-translator`, upstream is `DavidVentura/offline-translator`. Remote publication and source-access authority are separate decisions; no publication is authorized by this record.
+
+Source inspection confirms translated text logging in `AidlTranslationService.kt:97` and `ProcessTextActivity.kt:84`, and URL routing to `BrowserActivity` at `ProcessTextActivity.kt:132`. These are source findings, not runtime reproductions or claims of exploitation. Packet findings on unrestricted AIDL, model authentication and bounds, optional HTTP, and Cargo task inputs remain to be independently revalidated. HTTP is reported disabled by default with localhost binding; do not infer remote exposure. The bindings lock is a task input; converter and bindgen lock coverage needs review. Three Cargo lockfiles are tracked. Discussion 0cwa/collieim-android #56 is a planned consumer, suggesting third-party intents without an agreed protocol; the actual Collie hook remains pending COL-00.
+
+The repository has a GPL-3.0 license; dependency, model and asset licenses and provenance require a complete inventory before distribution. The supplied source registry records research references, not a completed license audit. Commit signing is configured locally; the integrator reported that the configured signing key was unavailable during cherry-pick. Signing capability remains unverified in this checkout; no key was generated. No production key was generated.
+
+## Baseline build
+
+A baseline build is being run independently by the integrator. No outcome, APK, merged manifest, native library inventory, toolchain or ABI claim is available here. The source declares minSdk 23 and targetSdk 36; these are configuration values, not tested support. Clean build, stale-output handling and artifact inspection remain required. Do not call G0 complete on these records alone.
