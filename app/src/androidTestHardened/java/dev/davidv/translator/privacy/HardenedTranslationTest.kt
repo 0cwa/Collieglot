@@ -10,7 +10,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.davidv.translator.R
 import dev.davidv.translator.models.HardenedModels
 import dev.davidv.translator.models.ModelGenerationStore
 import java.io.File
@@ -31,9 +30,15 @@ class HardenedTranslationTest {
   @Before fun clearModel() { models = HardenedModels(app); models.remove() }
   @After fun removeModel() { models.remove() }
 
+  private fun resourceId(name: String, type: String): Int {
+    val id = app.resources.getIdentifier(name, type, app.packageName)
+    check(id != 0) { "Required resource is missing from the optimized app: $type/$name" }
+    return id
+  }
+
   private fun installApprovedFixture() {
     val assets = InstrumentationRegistry.getInstrumentation().context.assets
-    val root = File(app.noBackupFilesDir, "model-imports").apply { mkdirs() }
+    val root = File(app.noBackupFilesDir.canonicalFile, "model-imports").apply { mkdirs() }
     val names = mapOf("model" to "model.esen.intgemm.alphas.bin", "vocabulary" to "vocab.esen.spm", "shortlist" to "lex.50.50.esen.s2t.bin")
     val files = names.mapValues { (role, name) -> File(root, role).also { file -> assets.open(name).use { input -> file.outputStream().use { input.copyTo(it) } } } }
     try { models.activate(models.copyLegacy(pack, files) { false }, engine) { false } }
@@ -51,8 +56,8 @@ class HardenedTranslationTest {
       var done = false
       scenario.onActivity {
         done = condition(it)
-        if (retryAfterDrain && !done && it.findViewById<TextView>(R.id.hardened_status).text.toString() == app.getString(R.string.hardened_failed)) {
-          it.findViewById<Button>(R.id.hardened_translate).performClick()
+        if (retryAfterDrain && !done && it.findViewById<TextView>(resourceId("hardened_status", "id")).text.toString() == app.getString(resourceId("hardened_failed", "string"))) {
+          it.findViewById<Button>(resourceId("hardened_translate", "id")).performClick()
         }
       }
       if (done) return
@@ -70,12 +75,12 @@ class HardenedTranslationTest {
   @Test fun missingModelIsReportedOnlyAfterExplicitAction() {
     launch("Hola mundo.").use { scenario ->
       scenario.onActivity { activity ->
-        assertEquals("", activity.findViewById<TextView>(R.id.hardened_output).text.toString())
-        assertEquals(app.getString(R.string.hardened_preview), activity.findViewById<TextView>(R.id.hardened_status).text.toString())
-        activity.findViewById<Button>(R.id.hardened_translate).performClick()
+        assertEquals("", activity.findViewById<TextView>(resourceId("hardened_output", "id")).text.toString())
+        assertEquals(app.getString(resourceId("hardened_preview", "string")), activity.findViewById<TextView>(resourceId("hardened_status", "id")).text.toString())
+        activity.findViewById<Button>(resourceId("hardened_translate", "id")).performClick()
       }
-      awaitState(scenario) { it.findViewById<TextView>(R.id.hardened_status).text.toString() == app.getString(R.string.hardened_missing_model) }
-      scenario.onActivity { assertEquals("", it.findViewById<TextView>(R.id.hardened_output).text.toString()) }
+      awaitState(scenario) { it.findViewById<TextView>(resourceId("hardened_status", "id")).text.toString() == app.getString(resourceId("hardened_missing_model", "string")) }
+      scenario.onActivity { assertEquals("", it.findViewById<TextView>(resourceId("hardened_output", "id")).text.toString()) }
     }
   }
 
@@ -88,7 +93,7 @@ class HardenedTranslationTest {
         val field = SensitiveSession::class.java.getDeclaredField("request").apply { isAccessible = true }
         assertNull(field.get(session))
         assertFalse(session.busy)
-        assertEquals("", activity.findViewById<TextView>(R.id.hardened_output).text.toString())
+        assertEquals("", activity.findViewById<TextView>(resourceId("hardened_output", "id")).text.toString())
       }
     }
   }
@@ -98,12 +103,12 @@ class HardenedTranslationTest {
     repeat(2) { attempt ->
       launch("Hola mundo.").use { scenario ->
         scenario.onActivity { activity ->
-          assertEquals("", activity.findViewById<TextView>(R.id.hardened_output).text.toString())
-          activity.findViewById<Button>(R.id.hardened_translate).performClick()
+          assertEquals("", activity.findViewById<TextView>(resourceId("hardened_output", "id")).text.toString())
+          activity.findViewById<Button>(resourceId("hardened_translate", "id")).performClick()
         }
-        awaitState(scenario, retryAfterDrain = attempt > 0) { it.findViewById<TextView>(R.id.hardened_output).text.isNotEmpty() }
+        awaitState(scenario, retryAfterDrain = attempt > 0) { it.findViewById<TextView>(resourceId("hardened_output", "id")).text.isNotEmpty() }
         scenario.onActivity { activity ->
-          val output = activity.findViewById<TextView>(R.id.hardened_output).text.toString()
+          val output = activity.findViewById<TextView>(resourceId("hardened_output", "id")).text.toString()
           assertTrue(output.contains("hello", ignoreCase = true))
           assertNull(activity.intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT))
         }
@@ -114,7 +119,7 @@ class HardenedTranslationTest {
   @Test fun backgroundCancelsAndDoesNotDeliverStaleResult() {
     installApprovedFixture()
     launch("Hola mundo. ".repeat(400)).use { scenario ->
-      scenario.onActivity { it.findViewById<Button>(R.id.hardened_translate).performClick() }
+      scenario.onActivity { it.findViewById<Button>(resourceId("hardened_translate", "id")).performClick() }
       awaitState(scenario) { activity ->
         val session = ViewModelProvider(activity)[SensitiveSession::class.java]
         val field = SensitiveSession::class.java.getDeclaredField("request").apply { isAccessible = true }
@@ -138,14 +143,14 @@ class HardenedTranslationTest {
       scenario.moveToState(Lifecycle.State.RESUMED)
       // Observe beyond the scheduler's full deadline for a late result.
       Thread.sleep(31_000)
-      scenario.onActivity { activity -> assertEquals("", activity.findViewById<TextView>(R.id.hardened_output).text.toString()) }
+      scenario.onActivity { activity -> assertEquals("", activity.findViewById<TextView>(resourceId("hardened_output", "id")).text.toString()) }
     }
   }
 
   @Test fun pauseWithoutStopCancelsAdmittedRequest() {
     installApprovedFixture()
     launch("Hola mundo. ".repeat(400)).use { scenario ->
-      scenario.onActivity { it.findViewById<Button>(R.id.hardened_translate).performClick() }
+      scenario.onActivity { it.findViewById<Button>(resourceId("hardened_translate", "id")).performClick() }
       awaitState(scenario) { activity ->
         val session = ViewModelProvider(activity)[SensitiveSession::class.java]
         val field = SensitiveSession::class.java.getDeclaredField("request").apply { isAccessible = true }
@@ -154,7 +159,7 @@ class HardenedTranslationTest {
       scenario.moveToState(Lifecycle.State.STARTED)
       scenario.moveToState(Lifecycle.State.RESUMED)
       Thread.sleep(31_000)
-      scenario.onActivity { assertEquals("", it.findViewById<TextView>(R.id.hardened_output).text.toString()) }
+      scenario.onActivity { assertEquals("", it.findViewById<TextView>(resourceId("hardened_output", "id")).text.toString()) }
     }
   }
 
@@ -165,7 +170,7 @@ class HardenedTranslationTest {
         val session = ViewModelProvider(activity)[SensitiveSession::class.java]
         session.output = literal
         session.changed?.invoke()
-        val output = activity.findViewById<TextView>(R.id.hardened_output)
+        val output = activity.findViewById<TextView>(resourceId("hardened_output", "id"))
         assertEquals(literal, output.text.toString())
         assertEquals(0, output.autoLinkMask)
         assertTrue(output.urls.isEmpty())
