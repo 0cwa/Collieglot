@@ -16,6 +16,54 @@ import java.util.concurrent.ThreadPoolExecutor
 /** The adapter owns its verified snapshot lease until this call actually returns. */
 fun interface TranslationEngine {
     fun translate(text: String, source: String?, target: String, snapshot: VerifiedLanguageSnapshot): String
+
+    fun translate(
+        text: String, source: String?, target: String, snapshot: VerifiedLanguageSnapshot,
+        cancellation: EngineCancellation,
+    ): String = translate(text, source, target, snapshot)
+}
+
+/** Supplies cancellation to one engine call. An engine hook must be request-owned and non-blocking. */
+class EngineCancellation internal constructor() {
+    @Volatile var isCancelled: Boolean = false
+        private set
+    private var registered = false
+    private var released = false
+    private var hook: (() -> Unit)? = null
+
+    /** Register once during the engine call. Cancellation before registration is delivered here. */
+    fun onCancel(action: () -> Unit) {
+        val notify = synchronized(this) {
+            check(!registered && !released)
+            registered = true
+            if (isCancelled) action else {
+                hook = action
+                null
+            }
+        }
+        dispatchCancellation(notify)
+    }
+
+    @Synchronized internal fun request(): (() -> Unit)? {
+        if (isCancelled) return null
+        isCancelled = true
+        val notify = hook
+        hook = null
+        return notify
+    }
+
+    @Synchronized internal fun release() {
+        released = true
+        hook = null
+    }
+}
+
+private fun dispatchCancellation(notify: (() -> Unit)?) {
+    try {
+        notify?.invoke()
+    } catch (_: Throwable) {
+        // Cancellation is terminal even if its cooperative hook fails.
+    }
 }
 
 sealed class Outcome {
@@ -47,6 +95,7 @@ class BoundedTranslationScheduler(
         var callback: ((Outcome) -> Unit)?,
         var terminal: Boolean = false,
         var wasQueued: Boolean = false,
+        val cancellation: EngineCancellation = EngineCancellation(),
     )
     private val sessions = Collections.newSetFromMap(WeakHashMap<Session, Boolean>())
     private val pending = mutableSetOf<Delivery>()
@@ -75,49 +124,81 @@ class BoundedTranslationScheduler(
         synchronized(this) { if (closed || session !in sessions) return Admission.Rejected(TranslationError.CANCELLED) }
         val error = try { TranslationPolicy.input(text, source, target, snapshot) } catch (_: Exception) { TranslationError.INTERNAL_ERROR }
         if (error != null) return Admission.Rejected(error)
-        synchronized(this) {
+        val (admission, notify) = synchronized(this) {
             if (closed || session !in sessions) return Admission.Rejected(TranslationError.CANCELLED)
-            expireLocked(clockMillis())
+            val notify = expireLocked(clockMillis())
             val count = outstanding[session] ?: 0
-            if (count >= 2 || (active != null && queue.size >= 4) || !deliverySlots.tryAcquire()) {
-                return Admission.Rejected(TranslationError.BUSY)
+            val result = if (count >= 2 || (active != null && queue.size >= 4) || !deliverySlots.tryAcquire()) {
+                Admission.Rejected(TranslationError.BUSY)
+            } else {
+                outstanding[session] = count + 1
+                val work = Work(session, Request(), text, source, target, snapshot!!, clockMillis(), callback)
+                if (active == null) startLocked(work) else { work.wasQueued = true; queue.addLast(work) }
+                Admission.Accepted(work.request)
             }
-            outstanding[session] = count + 1
-            val work = Work(session, Request(), text, source, target, snapshot!!, clockMillis(), callback)
-            if (active == null) startLocked(work) else { work.wasQueued = true; queue.addLast(work) }
-            return Admission.Accepted(work.request)
+            result to notify
         }
+        dispatchCancellation(notify)
+        return admission
     }
 
-    @Synchronized fun cancel(session: Session, request: Request) {
-        if (session !in sessions) return
-        val work = queue.firstOrNull { it.session === session && it.request === request }
-        if (work != null) { queue.remove(work); finishLocked(work, Outcome.Failure(TranslationError.CANCELLED)); return }
-        active?.takeIf { it.session === session && it.request === request }?.let { finishLocked(it, Outcome.Failure(TranslationError.CANCELLED)) }
-    }
-
-    @Synchronized fun closeSession(session: Session) {
-        if (!sessions.remove(session)) return
-        pending.filter { it.session === session }.toList().forEach {
-            if (delivery.remove(it)) { pending.remove(it); it.clear(); release(it.session) }
+    fun cancel(session: Session, request: Request) {
+        val notify = synchronized(this) {
+            if (session !in sessions) return
+            val work = queue.firstOrNull { it.session === session && it.request === request }
+            if (work != null) {
+                queue.remove(work)
+                finishLocked(work, Outcome.Failure(TranslationError.CANCELLED))
+                return
+            }
+            active?.takeIf { !it.terminal && it.session === session && it.request === request }
+                ?.let { terminateActiveLocked(it, TranslationError.CANCELLED) }
         }
-        val removed = queue.filter { it.session === session }
-        queue.removeAll(removed.toSet())
-        removed.forEach { it.terminal = true; it.callback = null; release(it.session) }
-        active?.takeIf { it.session === session && !it.terminal }?.let { it.terminal = true; it.callback = null; release(it.session) }
+        dispatchCancellation(notify)
     }
 
-    @Synchronized fun expire() { expireLocked(clockMillis()) }
-    private fun expireLocked(now: Long) {
+    fun closeSession(session: Session) {
+        val notify = synchronized(this) {
+            if (!sessions.remove(session)) return
+            pending.filter { it.session === session }.toList().forEach {
+                if (delivery.remove(it)) { pending.remove(it); it.clear(); release(it.session) }
+            }
+            val removed = queue.filter { it.session === session }
+            queue.removeAll(removed.toSet())
+            removed.forEach { it.terminal = true; it.callback = null; release(it.session) }
+            active?.takeIf { it.session === session && !it.terminal }?.let(::suppressActiveLocked)
+        }
+        dispatchCancellation(notify)
+    }
+
+    fun expire() {
+        val notify = synchronized(this) { expireLocked(clockMillis()) }
+        dispatchCancellation(notify)
+    }
+
+    private fun expireLocked(now: Long): (() -> Unit)? {
         val expired = queue.filter { now - it.accepted >= 10_000 || now - it.accepted >= 30_000 }
         expired.forEach { queue.remove(it); finishLocked(it, Outcome.Failure(TranslationError.TIMEOUT)) }
-        active?.takeIf { now - it.accepted >= 30_000 }?.let { finishLocked(it, Outcome.Failure(TranslationError.TIMEOUT)) }
+        return active?.takeIf { !it.terminal && now - it.accepted >= 30_000 }
+            ?.let { terminateActiveLocked(it, TranslationError.TIMEOUT) }
+    }
+
+    private fun terminateActiveLocked(work: Work, error: TranslationError): (() -> Unit)? {
+        val notify = work.cancellation.request()
+        finishLocked(work, Outcome.Failure(error))
+        return notify
+    }
+
+    private fun suppressActiveLocked(work: Work): (() -> Unit)? {
+        work.terminal = true
+        work.callback = null
+        release(work.session)
+        return work.cancellation.request()
     }
     private fun startLocked(work: Work) {
         active = work
         worker.execute {
-            // Claim commits the active slot to this engine call. Cancellation after this
-            // point suppresses output but cannot guarantee that native entry is prevented.
+            // The active slot is held until the engine returns, including after cancellation.
             val claimed = synchronized(this) {
                 val now = clockMillis()
                 if (!work.terminal && (now - work.accepted >= 30_000 || (work.wasQueued && now - work.accepted >= 10_000))) {
@@ -126,18 +207,24 @@ class BoundedTranslationScheduler(
                 !work.terminal && !closed && work.session in sessions
             }
             val result = if (!claimed) null else try {
-                val text = engine.translate(work.text, work.source, work.target, work.snapshot)
+                val text = engine.translate(work.text, work.source, work.target, work.snapshot, work.cancellation)
                 TranslationPolicy.output(text)?.let { Outcome.Failure(it) } ?: Outcome.Success(text, work.accepted)
-            } catch (_: Throwable) { Outcome.Failure(TranslationError.ENGINE_UNAVAILABLE) }
-            synchronized(this) {
-                expireLocked(clockMillis())
+            } catch (_: Throwable) {
+                Outcome.Failure(TranslationError.ENGINE_UNAVAILABLE)
+            } finally {
+                work.cancellation.release()
+            }
+            val notify = synchronized(this) {
+                val notify = expireLocked(clockMillis())
                 if (result != null) finishLocked(work, result)
                 active = null
                 while (queue.isNotEmpty()) {
                     val next = queue.removeFirst()
                     if (!next.terminal && next.session in sessions) { startLocked(next); break }
                 }
+                notify
             }
+            dispatchCancellation(notify)
         }
     }
     /** Delivery begins when it claims the live session under this monitor. Close suppresses
@@ -168,16 +255,17 @@ class BoundedTranslationScheduler(
         delivery.execute(task)
     }
     override fun close() {
-        synchronized(this) {
+        val notify = synchronized(this) {
             closed = true
             sessions.clear()
             pending.toList().forEach { if (delivery.remove(it)) { pending.remove(it); it.clear(); release(it.session) } }
             queue.forEach { it.terminal = true; it.callback = null; release(it.session) }
             queue.clear()
-            active?.takeIf { !it.terminal }?.let { it.terminal = true; it.callback = null; release(it.session) }
+            active?.takeIf { !it.terminal }?.let(::suppressActiveLocked)
         }
         timer.shutdownNow()
         worker.shutdown()
         delivery.shutdown()
+        dispatchCancellation(notify)
     }
 }

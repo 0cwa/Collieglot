@@ -4,6 +4,8 @@ import dev.davidv.translator.gateway.*
 import dev.davidv.translator.scheduler.*
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import org.junit.Assert.*
 import org.junit.Test
@@ -123,4 +125,134 @@ class BoundedTranslationSchedulerTest {
         assertEquals(Admission.Rejected(TranslationError.BUSY), scheduler.submit(session, "x", null, "en", snapshot) {})
         release.countDown(); scheduler.close()
     }
+    private fun cooperative(block: (String, EngineCancellation) -> String): TranslationEngine =
+        object : TranslationEngine {
+            override fun translate(text: String, source: String?, target: String, snapshot: VerifiedLanguageSnapshot): String =
+                error("expected request cancellation handle")
+
+            override fun translate(
+                text: String, source: String?, target: String, snapshot: VerifiedLanguageSnapshot,
+                cancellation: EngineCancellation,
+            ): String = block(text, cancellation)
+        }
+
+    @Test fun cancellationBeforeHookRegistrationIsDeliveredOnlyToTheOriginalRequest() {
+        val entered = CountDownLatch(1)
+        val register = CountDownLatch(1)
+        val cancelDelivered = CountDownLatch(1)
+        val oldOutcome = CountDownLatch(1)
+        val newOutcome = CountDownLatch(1)
+        val oldCancellationCount = AtomicInteger()
+        val newCancellationCount = AtomicInteger()
+        val cancelledBeforeHook = AtomicBoolean()
+        val scheduler = BoundedTranslationScheduler(cooperative { text, cancellation ->
+            if (text == "original") {
+                entered.countDown()
+                check(register.await(2, TimeUnit.SECONDS))
+                cancelledBeforeHook.set(cancellation.isCancelled)
+                cancellation.onCancel {
+                    oldCancellationCount.incrementAndGet()
+                    cancelDelivered.countDown()
+                }
+            } else {
+                cancellation.onCancel { newCancellationCount.incrementAndGet() }
+            }
+            text
+        })
+        try {
+            val session = open(scheduler)
+            val first = accepted(scheduler.submit(session, "original", null, "en", snapshot) {
+                assertEquals(Outcome.Failure(TranslationError.CANCELLED), it)
+                oldOutcome.countDown()
+            })
+            assertTrue(entered.await(2, TimeUnit.SECONDS))
+            scheduler.cancel(session, first)
+            scheduler.cancel(session, first)
+            assertTrue(oldOutcome.await(2, TimeUnit.SECONDS))
+            accepted(scheduler.submit(session, "next", null, "en", snapshot) {
+                assertEquals("next", (it as Outcome.Success).text)
+                newOutcome.countDown()
+            })
+            register.countDown()
+            assertTrue(cancelDelivered.await(2, TimeUnit.SECONDS))
+            assertTrue(newOutcome.await(2, TimeUnit.SECONDS))
+            assertTrue(cancelledBeforeHook.get())
+            assertEquals(1, oldCancellationCount.get())
+            assertEquals(0, newCancellationCount.get())
+        } finally {
+            register.countDown()
+            scheduler.close()
+        }
+    }
+
+    @Test fun deadlineDispatchesOutsideMonitorAndWaitsForEngineReturn() {
+        val now = AtomicLong()
+        val ready = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        val drain = CountDownLatch(1)
+        val terminal = CountDownLatch(1)
+        val nextEntered = CountDownLatch(1)
+        val cancellationHeldMonitor = AtomicBoolean(true)
+        lateinit var scheduler: BoundedTranslationScheduler
+        scheduler = BoundedTranslationScheduler(cooperative { text, cancellation ->
+            if (text == "active") {
+                cancellation.onCancel {
+                    cancellationHeldMonitor.set(Thread.holdsLock(scheduler))
+                    cancelled.countDown()
+                }
+                ready.countDown()
+                check(drain.await(3, TimeUnit.SECONDS))
+            } else {
+                nextEntered.countDown()
+            }
+            text
+        }, now::get)
+        try {
+            val session = open(scheduler)
+            accepted(scheduler.submit(session, "active", null, "en", snapshot) {
+                assertEquals(Outcome.Failure(TranslationError.TIMEOUT), it)
+                terminal.countDown()
+            })
+            assertTrue(ready.await(2, TimeUnit.SECONDS))
+            now.set(30_000)
+            scheduler.expire()
+            assertTrue(cancelled.await(2, TimeUnit.SECONDS))
+            assertTrue(terminal.await(2, TimeUnit.SECONDS))
+            assertFalse(cancellationHeldMonitor.get())
+            accepted(scheduler.submit(session, "next", null, "en", snapshot) {})
+            assertFalse(nextEntered.await(75, TimeUnit.MILLISECONDS))
+            drain.countDown()
+            assertTrue(nextEntered.await(2, TimeUnit.SECONDS))
+        } finally {
+            drain.countDown()
+            scheduler.close()
+        }
+    }
+
+    @Test fun sessionAndSchedulerCloseNotifyAnAlreadyRegisteredHook() {
+        for (closeSession in listOf(true, false)) {
+            val entered = CountDownLatch(1)
+            val cancelled = CountDownLatch(1)
+            val drain = CountDownLatch(1)
+            val calls = AtomicInteger()
+            val scheduler = BoundedTranslationScheduler(cooperative { text, cancellation ->
+                cancellation.onCancel { cancelled.countDown() }
+                entered.countDown()
+                check(drain.await(2, TimeUnit.SECONDS))
+                text
+            })
+            try {
+                val session = open(scheduler)
+                accepted(scheduler.submit(session, "active", null, "en", snapshot) { calls.incrementAndGet() })
+                assertTrue(entered.await(2, TimeUnit.SECONDS))
+                if (closeSession) scheduler.closeSession(session) else scheduler.close()
+                assertTrue(cancelled.await(2, TimeUnit.SECONDS))
+                assertEquals(0, calls.get())
+            } finally {
+                drain.countDown()
+                scheduler.close()
+            }
+        }
+    }
+
 }
