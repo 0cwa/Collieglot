@@ -1,0 +1,13 @@
+# Instrumentation inspects and supplies synthetic data to the in-memory session.
+-keep class dev.davidv.translator.privacy.SensitiveSession { *; }
+# The test runner calls this shared dependency after the target is shrunk.
+-keep class androidx.tracing.Trace { *; }
+# Shared Kotlin runtime and AndroidX lifecycle APIs are also used by the runner.
+-keep class kotlin.** { *; }
+-keep class kotlinx.coroutines.** { *; }
+-keep class androidx.lifecycle.** { *; }
+-keep class androidx.activity.** { *; }
+-keep class androidx.savedstate.** { *; }
+-keep class androidx.core.** { *; }
+-keep class dev.davidv.translator.privacy.PendingImport { *; }
+-keep class dev.davidv.translator.privacy.ImportActivity { *; }

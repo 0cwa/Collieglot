@@ -1,0 +1,4 @@
+# AndroidJUnitRunner discovers tests and JUnit listeners reflectively.
+-keep class org.junit.** { *; }
+-keep class androidx.test.** { *; }
+-keep class dev.davidv.translator.privacy.HardenedProfileTest { *; }

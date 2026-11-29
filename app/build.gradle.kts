@@ -13,6 +13,13 @@ plugins {
 
 val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86" to 3, "x86_64" to 4)
 val defaultDevAbis = listOf("arm64-v8a", "x86_64")
+val hardenedProfile = providers.gradleProperty("hardenedProfile").map { it == "true" }.getOrElse(false)
+
+if (hardenedProfile) {
+  tasks.withType<Test>().configureEach {
+    workingDir = rootProject.projectDir
+  }
+}
 
 android {
   namespace = "dev.davidv.translator"
@@ -30,6 +37,9 @@ android {
         srcDirs("src/androidTest/assets")
       }
     }
+    if (hardenedProfile) {
+      getByName("test").java.srcDir("src/test/hardened/java")
+    }
   }
   defaultConfig {
     applicationId = "dev.davidv.translator"
@@ -39,6 +49,17 @@ android {
     versionName = "0.8.7"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    if (hardenedProfile) testProguardFiles("proguard-hardened-instrumentation.pro")
+  }
+
+  if (hardenedProfile) {
+    flavorDimensions += "profile"
+    productFlavors {
+      create("hardened") {
+        dimension = "profile"
+        applicationId = "org.collieglot.translator.dev"
+      }
+    }
   }
 
   splits {
@@ -75,7 +96,16 @@ android {
         "proguard-rules.pro",
       )
     }
+    if (hardenedProfile) {
+      create("releaseLike") {
+        initWith(getByName("release"))
+        signingConfig = signingConfigs.getByName("debug")
+        matchingFallbacks += listOf("release")
+        proguardFiles("proguard-hardened-test.pro")
+      }
+    }
   }
+  if (hardenedProfile) testBuildType = "releaseLike"
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
@@ -526,7 +556,11 @@ dependencies {
   implementation(libs.material)
   implementation(libs.androidx.navigation.compose)
   implementation(libs.androidx.exifinterface)
-  implementation(libs.androidx.uiautomator)
+  if (hardenedProfile) {
+    androidTestImplementation(libs.androidx.uiautomator)
+  } else {
+    implementation(libs.androidx.uiautomator)
+  }
   testImplementation(libs.junit)
   androidTestImplementation(libs.androidx.junit)
   androidTestImplementation(libs.androidx.espresso.core)

@@ -2,6 +2,10 @@ package dev.davidv.translator.models
 
 import android.content.Context
 
+// Linux UAPI asm-generic/fcntl.h uses 02000000 on every supported Android ABI.
+// OsConstants exposes this flag only from API 27, but open(2) supports it on our minimum API.
+internal const val O_CLOEXEC_COMPAT = 0x80000
+
 /**
  * Construct only in the hardened application's default process, without initializing legacy networking.
  * SEC-02/MD-05 must verify the final merged manifest and all reachable entrypoints preserve this
@@ -51,7 +55,7 @@ internal class HardenedModels(context: Context) {
         val sourceRoot = java.io.File(privateRoot, "model-imports")
         if (sourceRoot.absoluteFile != sourceRoot.canonicalFile || file.absoluteFile.parentFile != sourceRoot || file.name == "." || file.name == "..")
             throw java.io.IOException("source must be a direct child of private model-imports")
-        val fd = android.system.Os.open(file.absolutePath, android.system.OsConstants.O_RDONLY or android.system.OsConstants.O_NOFOLLOW or android.system.OsConstants.O_NONBLOCK or android.system.OsConstants.O_CLOEXEC, 0)
+        val fd = android.system.Os.open(file.absolutePath, android.system.OsConstants.O_RDONLY or android.system.OsConstants.O_NOFOLLOW or android.system.OsConstants.O_NONBLOCK or O_CLOEXEC_COMPAT, 0)
         try {
             if (!android.system.OsConstants.S_ISREG(android.system.Os.fstat(fd).st_mode))
                 throw java.io.IOException("source must be a regular file")
