@@ -11,3 +11,16 @@
 -keep class androidx.core.** { *; }
 -keep class dev.davidv.translator.privacy.PendingImport { *; }
 -keep class dev.davidv.translator.privacy.ImportActivity { *; }
+# Release-like instrumentation imports approved fixture bytes through the real model manager.
+-keep class dev.davidv.translator.models.HardenedModels {
+    <init>(android.content.Context);
+    *** copyLegacy(...);
+    *** activate(...);
+    void remove();
+}
+-keep class dev.davidv.translator.models.QuarantinedPack
+# The device test observes existing lease accounting while removing a model.
+-keep class dev.davidv.translator.models.ModelGenerationStore {
+    public static final dev.davidv.translator.models.ModelGenerationStore INSTANCE;
+    java.util.Map leases;
+}

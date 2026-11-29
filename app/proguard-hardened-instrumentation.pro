@@ -2,3 +2,4 @@
 -keep class org.junit.** { *; }
 -keep class androidx.test.** { *; }
 -keep class dev.davidv.translator.privacy.HardenedProfileTest { *; }
+-keep class dev.davidv.translator.privacy.HardenedTranslationTest { *; }
