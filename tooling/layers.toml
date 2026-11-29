@@ -1,0 +1,11 @@
+schema_version = 1
+
+[[layer]]
+id = "foundations"
+paths = ["tooling/ci", "tooling/upstream", "docs/development"]
+depends_on = []
+
+[[layer]]
+id = "platform"
+paths = []
+depends_on = []

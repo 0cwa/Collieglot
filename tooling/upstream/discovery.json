@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {"id": "translator", "url": "https://github.com/DavidVentura/offline-translator.git", "ref": "refs/heads/master", "role": "primary upstream candidate discovery"}
+  ]
+}
