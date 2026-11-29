@@ -75,7 +75,7 @@ def validate(policy):
             if not isinstance(url, str) or any(ord(c) < 33 or ord(c) > 126 for c in url):
                 fail('invalid URL')
             parsed = urlsplit(url)
-            if (parsed.scheme != 'https' or parsed.netloc != 'storage.googleapis.com' or
+            if (url != parsed.geturl() or parsed.scheme != 'https' or parsed.netloc != 'storage.googleapis.com' or
                 not parsed.path.startswith('/moz-fx-translations-data--303e-prod-translations-data/models/') or
                 parsed.fragment or not re.fullmatch(r'generation=[1-9][0-9]{0,18}', parsed.query) or
                 any(part in ('', '.', '..') for part in parsed.path.split('/')[1:]) or
@@ -83,9 +83,10 @@ def validate(policy):
                 fail('unapproved origin')
             if int(parsed.query[11:]) > 2**63 - 1:
                 fail('invalid generation')
-            if url in urls and urls[url] != asset['wire']:
+            commitment = (asset['wire'], asset['encoding'], asset['installed'])
+            if url in urls and urls[url] != commitment:
                 fail('conflicting URL commitments')
-            urls[url] = asset['wire']
+            urls[url] = commitment
             if asset['license'] != 'MPL-2.0' or asset['provenance'] != 'mozilla-archive-e7957fc':
                 fail('unknown license or provenance')
         if roles != ROLES:

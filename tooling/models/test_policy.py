@@ -37,12 +37,28 @@ class PolicyTest(unittest.TestCase):
             lambda p: p['packs'][0]['assets'][0].update(url=p['packs'][0]['assets'][0]['url'].split('?')[0]+'?generation=0'),
             lambda p: p['packs'][0]['assets'][0].update(url=p['packs'][0]['assets'][0]['url'].split('?')[0]+'?generation=9223372036854775808'),
             lambda p: p['packs'][0]['assets'][1].update(url=p['packs'][0]['assets'][0]['url']),
+            lambda p: p['packs'][0]['assets'][1].update(url=p['packs'][0]['assets'][0]['url']+'#'),
+            lambda p: p['packs'][0]['assets'][1].update(url=p['packs'][0]['assets'][0]['url'].replace('https:', 'HTTPS:')),
             lambda p: p['packs'][0]['assets'][0]['wire'].update(length=True),
             lambda p: p['packs'][0]['assets'][0]['wire'].update(sha256='0'*63),
             lambda p: p['packs'][0]['assets'].pop(),
         ]
         for change in changes:
             with self.subTest(change=change): self.reject(change)
+
+    def test_repeated_url_commitments(self):
+        policy = copy.deepcopy(self.policy)
+        model, shortlist = policy['packs'][0]['assets'][:2]
+        for field in ('url', 'wire', 'encoding', 'installed'):
+            shortlist[field] = copy.deepcopy(model[field])
+        verify.validate(policy)
+        for field, value in (('encoding', 'raw'), ('installed', {'sha256': '0' * 64, 'length': 1})):
+            changed = copy.deepcopy(policy)
+            changed['packs'][0]['assets'][1][field] = value
+            if field == 'encoding':
+                changed['packs'][0]['assets'][1]['installed'] = copy.deepcopy(model['wire'])
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                verify.validate(changed)
 
     def test_duplicate_keys_rejected(self):
         with self.assertRaises(ValueError):
