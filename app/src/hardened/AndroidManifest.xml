@@ -43,6 +43,7 @@
     <service android:name="androidx.camera.core.impl.MetadataHolderService" tools:node="remove" tools:ignore="Instantiatable" />
     <provider android:name="androidx.startup.InitializationProvider" tools:node="remove" />
     <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" tools:node="remove" />
+    <activity android:name=".ui.ModelSetupActivity" android:exported="false" android:excludeFromRecents="true" />
     <activity android:name=".privacy.HardenedActivity" android:exported="true" android:excludeFromRecents="true" android:persistableMode="persistNever">
       <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
     </activity>

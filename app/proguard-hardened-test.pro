@@ -16,8 +16,10 @@
     <init>(android.content.Context);
     *** copyLegacy(...);
     *** activate(...);
+    *** gatewaySelection*(...);
     void remove();
 }
+-keep class dev.davidv.translator.models.ModelGenerationStore$Selection { *; }
 -keep class dev.davidv.translator.models.QuarantinedPack
 # The device test observes existing lease accounting while removing a model.
 -keep class dev.davidv.translator.models.ModelGenerationStore {

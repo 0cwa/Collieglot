@@ -41,7 +41,7 @@ class HardenedTranslationTest {
     val root = File(app.noBackupFilesDir.canonicalFile, "model-imports").apply { mkdirs() }
     val names = mapOf("model" to "model.esen.intgemm.alphas.bin", "vocabulary" to "vocab.esen.spm", "shortlist" to "lex.50.50.esen.s2t.bin")
     val files = names.mapValues { (role, name) -> File(root, role).also { file -> assets.open(name).use { input -> file.outputStream().use { input.copyTo(it) } } } }
-    try { models.activate(models.copyLegacy(pack, files) { false }, engine) { false } }
+    try { models.activate(models.copyLegacy(pack, files) { false }, engine, { action -> action() }, { false }) }
     finally { files.values.forEach { it.delete() } }
   }
 

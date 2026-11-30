@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider android:name="dev.davidv.translator.privacy.StalledDocumentProvider"
+            android:authorities="org.collieglot.translator.dev.test.stalled"
+            android:exported="true" />
+    </application>
+</manifest>

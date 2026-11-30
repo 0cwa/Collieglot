@@ -58,7 +58,8 @@ internal object ModelGenerationStore {
 
     /** Takes ownership only after the directory move succeeds. */
     @Synchronized fun activate(root: File, stage: QuarantinedPack, policy: ModelPolicy,
-        policyDigest: String, engine: String, cancelled: () -> Boolean = { false }) {
+        policyDigest: String, engine: String, commit: ((() -> Unit) -> Unit) = { it() },
+        cancelled: () -> Boolean = { false }) {
         requireDigest(policyDigest)
         val pack = policy.resolve(stage.pack.id)
         require(pack == stage.pack && pack.engine == engine) { "pack is no longer approved or compatible" }
@@ -79,7 +80,7 @@ internal object ModelGenerationStore {
             val retained = listOfNotNull(state?.first, state?.second).firstOrNull {
                 approved(root, it, policy, policyDigest, engine, cancelled)
             }
-            publishRecord(root, listOf(pack.id, id, policyDigest), retained, cancelled)
+            publishRecord(root, listOf(pack.id, id, policyDigest), retained, cancelled, commit)
             collectAfterCommit(root)
         } catch (error: Throwable) {
             failure = error
@@ -156,7 +157,8 @@ internal object ModelGenerationStore {
         if (!root.isDirectory && !root.mkdirs()) throw IOException("cannot create generation store")
         requirePlainDirectory(root)
     }
-    private fun publishRecord(root: File, selected: List<String>, retained: List<String>?, cancelled: () -> Boolean = { false }) {
+    private fun publishRecord(root: File, selected: List<String>, retained: List<String>?, cancelled: () -> Boolean = { false },
+        commit: ((() -> Unit) -> Unit) = { it() }) {
         val temporary = File(root, "activation-${UUID.randomUUID()}")
         var failure: Throwable? = null
         try {
@@ -166,9 +168,11 @@ internal object ModelGenerationStore {
                 out.fd.sync()
             }
             publishFault("record")
-            checkCancelled(cancelled)
-            if (!temporary.renameTo(File(root, "active"))) throw IOException("cannot publish activation")
-            publishSelection(root, selected)
+            commit {
+                checkCancelled(cancelled)
+                if (!temporary.renameTo(File(root, "active"))) throw IOException("cannot publish activation")
+                publishSelection(root, selected)
+            }
         } catch (error: Throwable) { failure = error; throw error }
         finally { if (temporary.exists() && !temporary.delete()) {
             val cleanup = IOException("cannot remove incomplete activation")

@@ -174,19 +174,24 @@ class HardenedActivity : ComponentActivity() {
       orientation = LinearLayout.VERTICAL
       val padding = (16 * resources.displayMetrics.density).toInt()
       setPadding(padding, padding, padding, padding)
-      addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+      addView(TextView(context).apply { setText(R.string.hardened_selected_text); labelFor = R.id.hardened_input })
+      addView(content, LinearLayout.LayoutParams(-1, -2))
       addView(TextView(context).apply { setText(R.string.hardened_direction) })
-      addView(result, LinearLayout.LayoutParams(-1, 0, 1f))
+      addView(TextView(context).apply { setText(R.string.hardened_result); labelFor = R.id.hardened_output })
+      addView(result, LinearLayout.LayoutParams(-1, -2))
       addView(status)
       addView(translate)
+      addView(Button(context).apply { setText(R.string.model_setup_open); setOnClickListener { startActivity(Intent(this@HardenedActivity, dev.davidv.translator.ui.ModelSetupActivity::class.java)) } })
     }
-    setContentView(layout)
+    setContentView(android.widget.ScrollView(this).apply { isFillViewport = true; addView(layout) })
   }
 
   private fun sensitiveTextView() = TextView(this).apply {
     isSaveEnabled = false
     movementMethod = ScrollingMovementMethod()
     textSize = 16f
+    minHeight = (80 * resources.displayMetrics.density).toInt()
+    maxHeight = (240 * resources.displayMetrics.density).toInt()
     if (Build.VERSION.SDK_INT >= 34) setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
   }
 
