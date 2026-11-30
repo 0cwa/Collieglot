@@ -1,0 +1,10 @@
+21bc4495efae14824995ca17210d5d0ae902364f11ac97f0521bb6333a38aeac  app/src/hardened/aidl/org/collie/translation/ipc/v1/CapabilityChangeEvent.aidl
+d0247a69aaf8bcac157589a3e496d5d6afe6dbb6bd11d37d65b27d88fcb212e8  app/src/hardened/aidl/org/collie/translation/ipc/v1/CapabilitySnapshot.aidl
+15dd22d4cc2fbd72e75702e5e84a1f6822c78f90a73c4d69592705a5f34e87a1  app/src/hardened/aidl/org/collie/translation/ipc/v1/ITranslationCallback.aidl
+0da2a958a5fb720411fdc48443c6656583fb32ef6085db856396ed027d040caf  app/src/hardened/aidl/org/collie/translation/ipc/v1/ITranslationProvider.aidl
+d008885504f7fbb5ada4a8d2dd97cccd5f30740f14e807906c30d0d03c3eed19  app/src/hardened/aidl/org/collie/translation/ipc/v1/RouteCapability.aidl
+33c300e0a42fa08163f1be5e11ae253c5763d4ad78313f541a6d924be4c25a0a  app/src/hardened/aidl/org/collie/translation/ipc/v1/SessionOpenResult.aidl
+ca852b02c0d57f9770074543beac87bd820fca578b8e34b04b01ed5325f6d2ee  app/src/hardened/aidl/org/collie/translation/ipc/v1/SubmitAck.aidl
+8244d7602a1690e36953a5e3bd7db4b2d0bb06fea7abc2ffe413f8b9a4872079  app/src/hardened/aidl/org/collie/translation/ipc/v1/TranslationContract.aidl
+705ecfa16e9c6747b3386ae92c436daadccd3083536ba243280581fd99b76a0f  app/src/hardened/aidl/org/collie/translation/ipc/v1/TranslationRequest.aidl
+5d4d16b42db5c8bd11c743e00834d789bfb9afc01f9db13792158631644734e0  app/src/hardened/aidl/org/collie/translation/ipc/v1/TranslationResult.aidl

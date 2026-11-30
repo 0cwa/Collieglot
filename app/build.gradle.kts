@@ -97,6 +97,7 @@ android {
         getDefaultProguardFile("proguard-android-optimize.txt"),
         "proguard-rules.pro",
       )
+      if (hardenedProfile) proguardFiles("proguard-hardened-contract.pro")
     }
     if (hardenedProfile) {
       create("releaseLike") {
