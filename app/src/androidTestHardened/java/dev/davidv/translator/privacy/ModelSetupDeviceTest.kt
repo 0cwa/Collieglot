@@ -2,14 +2,10 @@ package dev.davidv.translator.privacy
 
 import android.app.Activity
 import android.app.Instrumentation
-import android.content.ContentProvider
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.database.Cursor
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.content.pm.PackageManager
 import android.view.View
@@ -27,28 +23,6 @@ import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-
-/** Test-only provider: a pipe which never becomes readable until its writer closes. */
-class StalledDocumentProvider : ContentProvider() {
-  override fun onCreate() = true
-  override fun getType(uri: Uri): String = "application/octet-stream"
-  override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
-  override fun insert(uri: Uri, values: ContentValues?): Uri? = null
-  override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
-  override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
-  override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-    val (read, write) = ParcelFileDescriptor.createPipe()
-    Thread({
-      try {
-        if (uri.lastPathSegment == "file") Thread.sleep(15_000)
-        else context!!.assets.open("setup-wire/${uri.lastPathSegment}.wire").use { input ->
-          ParcelFileDescriptor.AutoCloseOutputStream(write).use { output -> input.copyTo(output) }
-        }
-      } finally { try { write.close() } catch (_: java.io.IOException) {} }
-    }, "test-document").apply { isDaemon = true; start() }
-    return read
-  }
-}
 
 @RunWith(AndroidJUnit4::class)
 class ModelSetupDeviceTest {
@@ -90,9 +64,10 @@ class ModelSetupDeviceTest {
     val monitor = instrumentation.addMonitor(pickerFilter(), null, false)
     try {
       ActivityScenario.launch<ModelSetupActivity>(Intent(app, ModelSetupActivity::class.java)).use { scenario ->
-        scenario.onActivity { choose(it) }
+        lateinit var owner: ModelSetupActivity
+        scenario.onActivity { owner = it; choose(it) }
         await("system picker did not launch") { monitor.hits == 1 }
-        scenario.recreate()
+        instrumentation.runOnMainSync { owner.recreate() }
         androidx.test.uiautomator.UiDevice.getInstance(instrumentation).pressBack()
         await("setup did not resume") {
           var resumed = false
@@ -141,14 +116,33 @@ class ModelSetupDeviceTest {
 
   @Suppress("DEPRECATION")
   @Test fun setupScrollsAtLargeFontScale() {
-    val original = android.content.res.Configuration(app.resources.configuration)
-    try {
-      val large = android.content.res.Configuration(original).apply { fontScale = 2f }
-      app.resources.updateConfiguration(large, app.resources.displayMetrics)
-      ActivityScenario.launch<ModelSetupActivity>(Intent(app, ModelSetupActivity::class.java)).use { scenario ->
+    ActivityScenario.launch<ModelSetupActivity>(Intent(app, ModelSetupActivity::class.java)).use { scenario ->
+      var original: android.content.res.Configuration? = null
+      var originalTextSize = 0f
+      try {
+        scenario.onActivity { activity ->
+          val before = android.content.res.Configuration(activity.resources.configuration)
+          original = before
+          val textViews = views(activity.findViewById(android.R.id.content)).filterIsInstance<TextView>()
+          val originalDensity = activity.resources.displayMetrics.scaledDensity
+          val sizesSp = textViews.associateWith { it.textSize / originalDensity }
+          originalTextSize = textViews.first().textSize
+          val large = android.content.res.Configuration(before).apply { fontScale = 2f }
+          activity.resources.updateConfiguration(large, activity.resources.displayMetrics)
+          textViews.forEach { it.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sizesSp.getValue(it)) }
+        }
+        await("large-font layout did not settle") {
+          var ready = false
+          scenario.onActivity { activity ->
+            val root = activity.findViewById<View>(android.R.id.content)
+            ready = root.isLaidOut && !root.isLayoutRequested
+          }
+          ready
+        }
         scenario.onActivity { activity ->
           assertTrue(activity.resources.configuration.fontScale >= 1.9f)
           val all = views(activity.findViewById(android.R.id.content))
+          assertTrue(all.filterIsInstance<TextView>().first().textSize > originalTextSize * 1.5f)
           val scroll = all.filterIsInstance<android.widget.ScrollView>().single()
           scroll.isSmoothScrollingEnabled = false
           val id = app.resources.getIdentifier("model_setup_choose", "string", app.packageName)
@@ -168,15 +162,16 @@ class ModelSetupDeviceTest {
           assertEquals(close.width, closeRect.width())
           assertEquals(close.height, closeRect.height())
         }
+      } finally {
+        original?.let { saved -> scenario.onActivity { it.resources.updateConfiguration(saved, it.resources.displayMetrics) } }
       }
-    } finally { app.resources.updateConfiguration(original, app.resources.displayMetrics) }
+    }
   }
 
   @Test fun withdrawingNeverReadyProviderRemovesStagingAndCannotActivate() {
     val models = HardenedModels(app)
     models.remove()
     val uri = Uri.parse("content://org.collieglot.translator.dev.test.stalled/file")
-    instrumentation.context.grantUriPermission(app.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
     val result = Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     val monitor = instrumentation.addMonitor(pickerFilter(), Instrumentation.ActivityResult(Activity.RESULT_OK, result), true)
     val root = File(app.noBackupFilesDir.canonicalFile, "model-imports")
@@ -206,7 +201,7 @@ class ModelSetupDeviceTest {
       SystemClock.sleep(16_000) // Let the test-only provider close; late activation must remain impossible.
       assertNull(models.gatewaySelection())
       assertTrue(root.listFiles()?.none { it.name.startsWith("setup-") } != false)
-    } finally { instrumentation.removeMonitor(monitor); instrumentation.context.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); models.remove() }
+    } finally { instrumentation.removeMonitor(monitor); models.remove() }
   }
 
   @Test fun approvedWireFilesActivateAndRemovalIsExplicit() {
@@ -229,8 +224,7 @@ class ModelSetupDeviceTest {
       ActivityScenario.launch<ModelSetupActivity>(Intent(app, ModelSetupActivity::class.java)).use { scenario ->
         listOf("model", "shortlist", "vocabulary").forEach { role ->
           val uri = Uri.parse("content://org.collieglot.translator.dev.test.stalled/$role")
-          instrumentation.context.grantUriPermission(app.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-          val result = Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val result = Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
           val monitor = instrumentation.addMonitor(pickerFilter(), Instrumentation.ActivityResult(Activity.RESULT_OK, result), true)
           try {
             scenario.onActivity { choose(it) }
@@ -248,15 +242,13 @@ class ModelSetupDeviceTest {
         assertNotNull(models.gatewaySelection())
         scenario.onActivity { button(it, "Remove installed model").performClick() }
         val dialog = androidx.test.uiautomator.UiDevice.getInstance(instrumentation)
-        val confirm = dialog.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text("Remove")), 5_000)
+        val confirm = dialog.wait(androidx.test.uiautomator.Until.findObject(
+          androidx.test.uiautomator.By.text(java.util.regex.Pattern.compile("(?i)remove"))), 5_000)
         assertNotNull("removal confirmation missing", confirm)
         confirm!!.click()
         await("model was not removed") { models.gatewaySelection() == null }
       }
     } finally {
-      listOf("model", "shortlist", "vocabulary").forEach { role ->
-        instrumentation.context.revokeUriPermission(Uri.parse("content://org.collieglot.translator.dev.test.stalled/$role"), Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      }
       models.remove()
     }
   }

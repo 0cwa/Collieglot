@@ -48,9 +48,8 @@ class HardenedProfileTest {
         val session = ViewModelProvider(activity)[SensitiveSession::class.java]
         assertEquals("synthetic-input-canary-391", session.input)
         if (android.os.Build.VERSION.SDK_INT >= 34) {
-          val root = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
-          val layout = root.getChildAt(0) as android.widget.LinearLayout
-          assertTrue(layout.getChildAt(0).isAccessibilityDataSensitive)
+          val id = context.resources.getIdentifier("hardened_input", "id", context.packageName)
+          assertTrue(activity.findViewById<android.widget.TextView>(id).isAccessibilityDataSensitive)
         }
         session.output = "synthetic-output-canary-592"
         assertNull(activity.intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT))
@@ -61,9 +60,8 @@ class HardenedProfileTest {
       }
       scenario.moveToState(Lifecycle.State.STARTED)
       scenario.onActivity { activity ->
-        val root = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
-        val layout = root.getChildAt(0) as android.widget.LinearLayout
-        assertEquals("", (layout.getChildAt(0) as android.widget.TextView).text.toString())
+        val id = context.resources.getIdentifier("hardened_input", "id", context.packageName)
+        assertEquals("", activity.findViewById<android.widget.TextView>(id).text.toString())
       }
       scenario.moveToState(Lifecycle.State.RESUMED)
       scenario.recreate()
