@@ -10,6 +10,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -69,12 +70,16 @@ class ModelSetupActivity : ComponentActivity() {
             selected.isNotEmpty(), savedInstanceState?.getBoolean("picker_pending") ?: false
         )
         status = TextView(this).apply { textSize = 16f; accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE }
-        choose = Button(this).apply { setText(R.string.model_setup_choose); setOnClickListener { selection.pickerPending = true; picker.launch(arrayOf("application/octet-stream", "application/gzip", "*/*")) } }
+        choose = Button(this, null, 0, R.style.CollieglotPrimaryButton).apply { setText(R.string.model_setup_choose); setOnClickListener { selection.pickerPending = true; picker.launch(arrayOf("application/octet-stream", "application/gzip", "*/*")) } }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val padding = (24 * resources.displayMetrics.density).toInt()
             setPadding(padding, padding, padding, padding)
-            addView(TextView(context).apply { setText(R.string.model_setup_title); textSize = 22f })
+            addView(TextView(context).apply {
+                setText(R.string.model_setup_title)
+                setTextAppearance(R.style.CollieglotHeading)
+                ViewCompat.setAccessibilityHeading(this, true)
+            })
             addView(TextView(context).apply { setText(R.string.model_setup_explanation) })
             addView(status)
             addView(choose)
@@ -90,7 +95,7 @@ class ModelSetupActivity : ComponentActivity() {
             })
             addView(Button(context).apply { setText(R.string.model_setup_cancel); setOnClickListener { finish() } })
         }
-        setContentView(ScrollView(this).apply { addView(layout) })
+        setCollieglotContent(ScrollView(this).apply { isFillViewport = true; addView(layout) })
         if (acquire()) {
             try { cleanImports() } catch (_: Exception) { choose.isEnabled = false; render("Could not clean up model files."); return }
             finally { release() }
