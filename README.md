@@ -1,4 +1,8 @@
-<h1><center>Translator</center></h1>
+# Collieglot
+
+Collieglot is a fork of [Offline Translator](https://github.com/DavidVentura/offline-translator) for on-device text translation on Android. The hardened build translates Spanish to English using approved model files you import separately. See [Collieglot releases](https://github.com/0cwa/collieglot/releases) for builds and supported configurations.
+
+## Upstream Offline Translator
 
 [![Translation status](https://hosted.weblate.org/widget/offline-translator/offline-translator/language-badge.svg?threshold=0)](https://hosted.weblate.org/engage/offline-translator/)
 
