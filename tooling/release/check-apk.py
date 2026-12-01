@@ -61,6 +61,7 @@ def check(apk):
         need("libbindings.so" in {path.name for path in libraries}, "Translation library missing")
         need("libmodel_converter.so" not in {path.name for path in libraries}, "Legacy converter present")
         need("assets/model-policy.json" in archive.namelist(), "Approved model policy missing")
+        need("assets/third-party-notices.txt.gzip" in archive.namelist(), "Third-party notices missing")
 
 
 if __name__ == "__main__":

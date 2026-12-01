@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  RELEASE_TAG: v0.1.0
+  RELEASE_TAG: collieglot-v0.1.0
   APK_NAME: Collieglot-v0.1.0-arm64-v8a.apk
 
 jobs:
@@ -41,6 +41,8 @@ jobs:
           ref: ${{ github.sha }}
           submodules: recursive
           persist-credentials: false
+      - name: Prepare verified model setup fixtures
+        run: python3 docs/models/verify-wire.py --fixture-dir app/src/androidTestHardened/assets/setup-wire
       - name: Build hardened APK
         run: |
           docker build --pull -t collieglot-build .

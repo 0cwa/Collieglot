@@ -26,7 +26,7 @@ use Collieglot Dev and `org.collieglot.translator.dev`.
    Keep a recoverable copy of the key and store only its lowercase,
    separator-free certificate fingerprint in the repository Actions variable
    `COLLIEGLOT_CERT_SHA256`.
-4. Create a GitHub draft release for `v0.1.0` targeting the reviewed SHA. Title
+4. Create a GitHub draft release for `collieglot-v0.1.0` targeting the reviewed SHA. Title
    the release **Collieglot 0.1.0**, use the tracked notes as its body, and
    attach the APK and checksum. Keep both exact files through publication.
    If staging stops partway, resume the same draft with those files.
