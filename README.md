@@ -1,6 +1,6 @@
 # Collieglot
 
-Collieglot is a fork of [Offline Translator](https://github.com/DavidVentura/offline-translator) for on-device text translation on Android. The hardened build translates Spanish to English using approved model files you import separately. See [Collieglot releases](https://github.com/0cwa/collieglot/releases) for builds and supported configurations.
+Collieglot is a fork of [Offline Translator](https://github.com/DavidVentura/offline-translator) for on-device text translation on Android. The hardened build offers translation directions from the approved model packs installed on your device. See [model setup](docs/models/POLICY.md) for the files to import and [Collieglot releases](https://github.com/0cwa/collieglot/releases) for each release’s supported directions.
 
 ## Upstream Offline Translator
 
@@ -31,7 +31,7 @@ Language packs contain the full translation models, translation happens _on your
 
 https://github.com/user-attachments/assets/bf774a4f-3d58-49b7-b4e2-cb30eb395b39
 
-## Supported languages
+## Upstream Offline Translator languages
 
 - Afrikaans
 - Albanian
