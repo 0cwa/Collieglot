@@ -1,0 +1,90 @@
+name: Collieglot release
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Full SHA of the reviewed master commit
+        required: true
+        type: string
+      publish:
+        description: Publish the signed v0.1.0 draft after candidate acceptance
+        type: boolean
+        default: false
+      apk_sha256:
+        description: SHA-256 of the locally signed APK, required for publication
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collieglot-v0.1.0
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: v0.1.0
+  APK_NAME: Collieglot-v0.1.0-arm64-v8a.apk
+
+jobs:
+  build:
+    if: ${{ !inputs.publish }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check release source
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/master && "$GITHUB_SHA" == "$SOURCE_SHA" ]]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          submodules: recursive
+          persist-credentials: false
+      - name: Build hardened APK
+        run: |
+          docker build --pull -t collieglot-build .
+          docker run --rm -v "$GITHUB_WORKSPACE:/build/build/dev.davidv.translator/" \
+            --user "$(id -u):$(id -g)" collieglot-build ./gradlew --no-daemon \
+            assembleHardenedRelease assembleHardenedReleaseLike assembleHardenedReleaseLikeAndroidTest \
+            -PhardenedProfile=true -PcollieglotProduction=true -PtargetAbi=arm64-v8a
+      - name: Inspect candidate
+        run: |
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/hardened/release/*arm64-v8a*.apk)
+          [[ "${#apks[@]}" == 1 ]]
+          mkdir candidate
+          cp "${apks[0]}" candidate/unsigned.apk
+          python3 tooling/release/check-apk.py candidate/unsigned.apk
+          (cd candidate && sha256sum unsigned.apk > unsigned.apk.sha256)
+      - name: Test the arm64 release-like app on Android
+        timeout-minutes: 25
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          bash tooling/release/test-android.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned-collieglot
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    if: inputs.publish && github.repository_id == '1476316419'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify and publish signed draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          APK_SHA256: ${{ inputs.apk_sha256 }}
+          EXPECTED_CERT: ${{ vars.COLLIEGLOT_CERT_SHA256 }}
+        run: bash tooling/release/publish.sh

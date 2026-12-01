@@ -14,6 +14,10 @@ plugins {
 val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86" to 3, "x86_64" to 4)
 val defaultDevAbis = listOf("arm64-v8a", "x86_64")
 val hardenedProfile = providers.gradleProperty("hardenedProfile").map { it == "true" }.getOrElse(false)
+val collieglotProduction = providers.gradleProperty("collieglotProduction").map { it == "true" }.getOrElse(false)
+if (collieglotProduction && !hardenedProfile) {
+  throw GradleException("Collieglot production builds require -PhardenedProfile=true")
+}
 
 if (hardenedProfile) {
   tasks.withType<Test>().configureEach {
@@ -42,11 +46,12 @@ android {
     }
   }
   defaultConfig {
-    applicationId = "dev.davidv.translator"
+    applicationId = if (collieglotProduction) "org.collieglot.translator" else "dev.davidv.translator"
     minSdk = 23
     targetSdk = 36
-    versionCode = 32
-    versionName = "0.8.7"
+    versionCode = if (collieglotProduction) 1 else 32
+    versionName = if (collieglotProduction) "0.1.0" else "0.8.7"
+    manifestPlaceholders["collieglotAppLabel"] = if (collieglotProduction) "@string/collieglot_name" else "@string/hardened_app_name"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     if (hardenedProfile) testProguardFiles("proguard-hardened-instrumentation.pro")
@@ -57,7 +62,7 @@ android {
     productFlavors {
       create("hardened") {
         dimension = "profile"
-        applicationId = "org.collieglot.translator.dev"
+        applicationId = if (collieglotProduction) "org.collieglot.translator" else "org.collieglot.translator.dev"
       }
     }
     // Legacy builds share jniLibs with this profile; do not package a stale converter.
@@ -218,6 +223,8 @@ val abiToCargoTarget =
   )
 
 val cargoProfileArgs = listOf("--release")
+val bindingsFeatureArgs =
+  if (hardenedProfile) listOf("--no-default-features", "--features", "default-runtime") else emptyList()
 data class CargoTools(val rustc: Provider<String>, val cargo: Provider<String>, val ndk: Provider<String>)
 
 fun cargoTools(root: File) = CargoTools(
@@ -350,6 +357,7 @@ val abiToBindingsTask =
       inputs.property("androidNdkRoot", ndk)
       inputs.property("cargoEncodedRustflags", cargoEncodedRustflags(abi))
       inputs.property("cargoProfile", "release")
+      inputs.property("cargoFeatureArgs", bindingsFeatureArgs)
       outputs.file(File(jniLibAbiDir(abi), "libbindings.so"))
       outputs.file(File(jniLibAbiDir(abi), "libc++_shared.so"))
 
@@ -380,6 +388,7 @@ val abiToBindingsTask =
             "--target",
             cargoTarget,
             *cargoProfileArgs.toTypedArray(),
+            *bindingsFeatureArgs.toTypedArray(),
             "--platform",
             bindingsAndroidApi.toString(),
             "--link-libcxx-shared",
