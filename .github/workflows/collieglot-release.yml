@@ -59,6 +59,12 @@ jobs:
           cp "${apks[0]}" candidate/unsigned.apk
           python3 tooling/release/check-apk.py candidate/unsigned.apk
           (cd candidate && sha256sum unsigned.apk > unsigned.apk.sha256)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned-collieglot
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 14
       - name: Test the arm64 release-like app on Android
         timeout-minutes: 25
         run: |
@@ -66,12 +72,6 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           bash tooling/release/test-android.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: unsigned-collieglot
-          path: candidate/
-          if-no-files-found: error
-          retention-days: 14
 
   publish:
     if: inputs.publish && github.repository_id == '1476316419'

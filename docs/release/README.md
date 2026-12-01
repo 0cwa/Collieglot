@@ -9,7 +9,7 @@ use Collieglot Dev and `org.collieglot.translator.dev`.
 1. Run **Collieglot release** on `master` with the full commit SHA in
    `source_sha` and **publish** off. Use that exact unsigned artifact. The same
    job exercises a debug-signed, release-like build with the production package
-   using Android 11’s ARM64 translation on a hosted emulator in light and dark
+   using Android 15’s ARM64 translation on a hosted emulator in light and dark
    mode. Record the emulator coverage and any evidence from physical devices.
 2. Apply the [release support policy](support-policy.md). Review every shipped
    dependency, make corresponding source and required notices available, and
