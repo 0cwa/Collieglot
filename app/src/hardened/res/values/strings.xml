@@ -1,4 +1,5 @@
 <resources>
+  <string name="collieglot_name" translatable="false">Collieglot</string>
   <string name="hardened_app_name" translatable="false">Collieglot Dev</string>
   <string name="hardened_translate">Translate</string>
   <string name="hardened_direction">Spanish to English</string>

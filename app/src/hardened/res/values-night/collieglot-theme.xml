@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="collieglot_surface">#24130D</color>
+    <color name="collieglot_on_surface">#FFF3DF</color>
+    <color name="collieglot_on_surface_variant">#D8C3B2</color>
+    <color name="collieglot_primary">#F2982B</color>
+    <color name="collieglot_on_primary">#24130D</color>
+    <color name="collieglot_secondary_container">#2F4F3A</color>
+    <color name="collieglot_on_secondary_container">#E2EBCF</color>
+</resources>

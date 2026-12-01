@@ -15,6 +15,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.core.view.ViewCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -27,6 +28,7 @@ import dev.davidv.translator.scheduler.Outcome
 import dev.davidv.translator.scheduler.Request
 import dev.davidv.translator.scheduler.Session
 import dev.davidv.translator.scheduler.SessionOpening
+import dev.davidv.translator.ui.setCollieglotContent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -165,7 +167,7 @@ class HardenedActivity : ComponentActivity() {
     content = sensitiveTextView().apply { id = R.id.hardened_input }
     result = sensitiveTextView().apply { id = R.id.hardened_output }
     status = TextView(this).apply { id = R.id.hardened_status; setPadding(0, 12, 0, 12) }
-    translate = Button(this).apply {
+    translate = Button(this, null, 0, R.style.CollieglotPrimaryButton).apply {
       id = R.id.hardened_translate
       setText(R.string.hardened_translate)
       setOnClickListener { session.translate(applicationContext) }
@@ -174,6 +176,11 @@ class HardenedActivity : ComponentActivity() {
       orientation = LinearLayout.VERTICAL
       val padding = (16 * resources.displayMetrics.density).toInt()
       setPadding(padding, padding, padding, padding)
+      addView(TextView(context).apply {
+        setText(R.string.collieglot_name)
+        setTextAppearance(R.style.CollieglotHeading)
+        ViewCompat.setAccessibilityHeading(this, true)
+      })
       addView(TextView(context).apply { setText(R.string.hardened_selected_text); labelFor = R.id.hardened_input })
       addView(content, LinearLayout.LayoutParams(-1, -2))
       addView(TextView(context).apply { setText(R.string.hardened_direction) })
@@ -181,9 +188,9 @@ class HardenedActivity : ComponentActivity() {
       addView(result, LinearLayout.LayoutParams(-1, -2))
       addView(status)
       addView(translate)
-      addView(Button(context).apply { setText(R.string.model_setup_open); setOnClickListener { startActivity(Intent(this@HardenedActivity, dev.davidv.translator.ui.ModelSetupActivity::class.java)) } })
+      addView(Button(context, null, 0, R.style.CollieglotSecondaryButton).apply { setText(R.string.model_setup_open); setOnClickListener { startActivity(Intent(this@HardenedActivity, dev.davidv.translator.ui.ModelSetupActivity::class.java)) } })
     }
-    setContentView(android.widget.ScrollView(this).apply { isFillViewport = true; addView(layout) })
+    setCollieglotContent(android.widget.ScrollView(this).apply { isFillViewport = true; addView(layout) })
   }
 
   private fun sensitiveTextView() = TextView(this).apply {
