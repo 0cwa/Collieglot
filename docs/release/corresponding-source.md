@@ -4,7 +4,7 @@ To obtain the application source for the 0.1.0 APK and its build scripts,
 clone the exact release tag:
 
 ```sh
-git clone --recurse-submodules --branch v0.1.0 https://github.com/0cwa/collieglot.git
+git clone --recurse-submodules --branch collieglot-v0.1.0 https://github.com/0cwa/collieglot.git
 cd collieglot
 docker build -t collieglot-build .
 docker run --rm -v "$PWD:/build/build/dev.davidv.translator/" \
@@ -36,3 +36,10 @@ Recursively initialize submodules in those pinned Git checkouts.
 Model binary files are obtained separately. The
 [model policy](../../app/src/hardened/assets/model-policy.json) contains file
 commitments and Mozilla provenance for the approved model.
+
+The APK includes a copy of the third-party license and notice texts. Read
+the bundled copy with:
+
+```sh
+unzip -p Collieglot-v0.1.0-arm64-v8a.apk assets/third-party-notices.txt.gzip | gzip -dc
+```

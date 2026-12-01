@@ -4,7 +4,7 @@ set -euo pipefail
 [[ "$GITHUB_REF" == refs/heads/master && "$GITHUB_SHA" == "$SOURCE_SHA" ]]
 [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
 [[ "$APK_SHA256" =~ ^[0-9a-f]{64}$ && "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ ]]
-notes="docs/release/$RELEASE_TAG.md"
+notes="docs/release/${RELEASE_TAG#collieglot-}.md"
 test -s "$notes"
 notes_body=$(cat "$notes")
 checksum_sha=$(printf '%s  %s\n' "$APK_SHA256" "$APK_NAME" | sha256sum | cut -d ' ' -f 1)
@@ -16,7 +16,7 @@ release_api="repos/$GITHUB_REPOSITORY/releases/$release_id"
 
 read_release() {
   gh api "$release_api" | jq -cSe \
-    --arg tag "$RELEASE_TAG" --arg target "$SOURCE_SHA" --arg title "Collieglot ${RELEASE_TAG#v}" \
+    --arg tag "$RELEASE_TAG" --arg target "$SOURCE_SHA" --arg title "Collieglot ${RELEASE_TAG#collieglot-v}" \
     --arg body "$notes_body" --arg apk "$APK_NAME" \
     --arg apk_digest "sha256:$APK_SHA256" --arg checksum_digest "sha256:$checksum_sha" '
     select(
