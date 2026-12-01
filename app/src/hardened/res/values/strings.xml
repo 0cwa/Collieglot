@@ -30,4 +30,16 @@
   <string name="model_setup_cancel">Cancel</string>
   <string name="hardened_selected_text">Selected text</string>
   <string name="hardened_result">Translation</string>
+  <string name="provider_access_open">Translation app access</string>
+  <string name="provider_access_title">External translation access</string>
+  <string name="provider_unconfigured">External translation is disabled in this build because no approved client signer is configured.</string>
+  <string name="provider_access_granted">%1$s can use installed translation models.</string>
+  <string name="provider_access_not_granted">%1$s has not been granted access.</string>
+  <string name="provider_revoke">Revoke access</string>
+  <string name="provider_grant">Allow access</string>
+  <string name="provider_setup">Set up requested translation direction</string>
+  <string name="provider_cancel">Cancel</string>
+  <string name="provider_granted">%1$s has access to installed translation models.</string>
+  <string name="provider_request">Allow %1$s to translate text with installed models? Only installed, verified directions are available.</string>
+  <string name="provider_grant_first">Grant access before setting up a translation direction.</string>
 </resources>

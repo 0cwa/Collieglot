@@ -15,6 +15,9 @@ val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86" to 3, "x86_64" 
 val defaultDevAbis = listOf("arm64-v8a", "x86_64")
 val hardenedProfile = providers.gradleProperty("hardenedProfile").map { it == "true" }.getOrElse(false)
 val collieglotProduction = providers.gradleProperty("collieglotProduction").map { it == "true" }.getOrElse(false)
+// IPC trust is opt-in and exact. Empty defaults keep development and production builds inert.
+val translationClientSigner = if (collieglotProduction) "" else providers.gradleProperty("collieglotTranslationClientSignerSha256").getOrElse("")
+fun buildConfigString(value: String) = "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 if (collieglotProduction && !hardenedProfile) {
   throw GradleException("Collieglot production builds require -PhardenedProfile=true")
 }
@@ -52,6 +55,9 @@ android {
     versionCode = if (collieglotProduction) 1 else 32
     versionName = if (collieglotProduction) "0.1.0" else "0.8.7"
     manifestPlaceholders["collieglotAppLabel"] = if (collieglotProduction) "@string/collieglot_name" else "@string/hardened_app_name"
+    buildConfigField("String", "TRANSLATION_CLIENT_PACKAGE", buildConfigString("im.collie.app.trailblazer"))
+    buildConfigField("String", "TRANSLATION_CLIENT_SIGNER_SHA256", buildConfigString(translationClientSigner))
+    buildConfigField("boolean", "COLLIEGLOT_PRODUCTION", collieglotProduction.toString())
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     if (hardenedProfile) testProguardFiles("proguard-hardened-instrumentation.pro")

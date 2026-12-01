@@ -14,58 +14,102 @@ import dev.davidv.translator.scheduler.Session
 import dev.davidv.translator.scheduler.SessionOpening
 import dev.davidv.translator.scheduler.TranslationEngine
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 
 /** Only gateway-created snapshots can name a generation. */
 internal class ApprovedSnapshot(val selection: ModelGenerationStore.Selection, private val pack: ModelPack) : VerifiedLanguageSnapshot {
     override fun supports(source: String?, target: String) = source == pack.source && target == pack.target
 }
 
-/** A single scheduler owns all native calls. Every call unloads its route after it drains. */
-internal class TranslationGateway private constructor(private val models: HardenedModels) : AutoCloseable {
-    private val closed = AtomicBoolean()
-    private val adapter = GatewayEngine(
-        acquire = models::gatewayLease,
-        open = HardenedEngine::open,
-    )
-    private val scheduler = BoundedTranslationScheduler(adapter)
+/** Handles share one process scheduler so the standalone screen and Binder service cannot race native calls. */
+internal class TranslationGateway private constructor(private val shared: SharedGateway) : AutoCloseable {
+    private val released = AtomicBoolean()
 
-    fun openSession(): SessionOpening = scheduler.openSession()
+    fun openSession(): SessionOpening = shared.scheduler.openSession()
     fun submit(session: Session, text: String, pack: ModelPack, callback: (Outcome) -> Unit): Admission {
-        val snapshot = models.gatewaySelection(pack)?.let { ApprovedSnapshot(it, pack) }
-        return scheduler.submit(session, text, pack.source, pack.target, snapshot, callback)
+        val snapshot = shared.models.gatewaySelection(pack)?.let { ApprovedSnapshot(it, pack) }
+        return shared.scheduler.submit(session, text, pack.source, pack.target, snapshot, callback)
     }
-    fun cancel(session: Session, request: Request) = scheduler.cancel(session, request)
-    fun closeSession(session: Session) = scheduler.closeSession(session)
+    fun cancel(session: Session, request: Request) = shared.scheduler.cancel(session, request)
+    fun closeSession(session: Session) = shared.scheduler.closeSession(session)
     override fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        scheduler.close()
-        drain.execute {
-            scheduler.awaitWorker()
-            // A failed native cleanup can retain resources: do not admit a new gateway.
-            if (!adapter.isPoisoned()) claimed.set(false)
+        if (released.compareAndSet(false, true)) release(shared)
+    }
+
+    private class SharedGateway(val models: HardenedModels) {
+        val adapter = GatewayEngine(acquire = models::gatewayLease, open = HardenedEngine::open)
+        val scheduler = BoundedTranslationScheduler(adapter)
+        @Volatile var closing = false
+        @Volatile var poisoned = false
+
+        fun close(afterDrain: (Boolean) -> Unit) {
+            scheduler.close()
+            drain.execute {
+                scheduler.awaitWorker()
+                poisoned = adapter.isPoisoned()
+                afterDrain(poisoned)
+            }
         }
     }
 
     companion object {
+        private val lock = Any()
+        private val creation = Mutex()
+        private var shared: SharedGateway? = null
+        private var references = 0
         private val claimed = AtomicBoolean()
         private val drain = Executors.newSingleThreadExecutor { task -> Thread(task, "gateway-drain").apply { isDaemon = true } }
-        /** Reads the activation record and bundled policy off the caller's thread. */
-        suspend fun create(models: HardenedModels): TranslationGateway {
-            check(claimed.compareAndSet(false, true)) { "gateway already active" }
-            val created = AtomicReference<TranslationGateway?>()
-            try {
-                return withContext(Dispatchers.IO) {
-                    models.installedPacks()
-                    TranslationGateway(models).also { created.set(it) }
+
+        /** Reads verified activation state off the caller's thread and returns a reference-counted handle. */
+        suspend fun create(models: HardenedModels): TranslationGateway = creation.withLock {
+            while (true) {
+                val existing = synchronized(lock) {
+                    shared?.takeIf { !it.closing }?.also { references++ }
                 }
-            } catch (failure: Throwable) {
-                val gateway = created.get()
-                if (gateway == null) claimed.set(false) else gateway.close()
-                throw failure
+                if (existing != null) return@withLock TranslationGateway(existing)
+                val closing = synchronized(lock) { shared?.takeIf { it.closing } }
+                if (closing?.poisoned == true) throw IllegalStateException("gateway native cleanup failed")
+                if (closing != null || !claimed.compareAndSet(false, true)) {
+                    delay(25)
+                    continue
+                }
+                try {
+                    val created = withContext(Dispatchers.IO) {
+                        models.installedPacks()
+                        SharedGateway(models)
+                    }
+                    synchronized(lock) { shared = created; references = 1 }
+                    return@withLock TranslationGateway(created)
+                } catch (failure: Throwable) {
+                    claimed.set(false)
+                    throw failure
+                }
+            }
+            error("unreachable")
+        }
+
+        private fun release(gateway: SharedGateway) {
+            val closeNow = synchronized(lock) {
+                if (shared !== gateway) return
+                references--
+                check(references >= 0)
+                if (references == 0) gateway.also { it.closing = true } else null
+            } ?: return
+            closeNow.close { poisoned ->
+                synchronized(lock) {
+                    if (shared === closeNow) {
+                        closeNow.poisoned = poisoned
+                        if (!poisoned) {
+                            shared = null
+                            claimed.set(false)
+                        }
+                    }
+                }
             }
         }
     }

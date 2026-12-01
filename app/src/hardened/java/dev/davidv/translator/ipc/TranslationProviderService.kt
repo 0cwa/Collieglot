@@ -1,0 +1,469 @@
+/* Copyright (C) 2026 Collieglot contributors. GPL-3.0-or-later. */
+package dev.davidv.translator.ipc
+
+import android.app.Service
+import android.content.Intent
+import android.os.Binder
+import android.os.Build
+import android.os.IBinder
+import android.os.RemoteException
+import android.os.SystemClock
+import dev.davidv.translator.engine.TranslationGateway
+import dev.davidv.translator.gateway.TranslationError
+import dev.davidv.translator.models.HardenedModels
+import dev.davidv.translator.models.ModelPack
+import dev.davidv.translator.scheduler.Admission
+import dev.davidv.translator.scheduler.Outcome
+import dev.davidv.translator.scheduler.Request
+import dev.davidv.translator.scheduler.Session
+import dev.davidv.translator.scheduler.SessionOpening
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.collie.translation.ipc.v1.CapabilityChangeEvent
+import org.collie.translation.ipc.v1.CapabilitySnapshot
+import org.collie.translation.ipc.v1.ITranslationCallback
+import org.collie.translation.ipc.v1.ITranslationProvider
+import org.collie.translation.ipc.v1.RouteCapability
+import org.collie.translation.ipc.v1.SessionOpenResult
+import org.collie.translation.ipc.v1.SubmitAck
+import org.collie.translation.ipc.v1.TranslationContract
+import org.collie.translation.ipc.v1.TranslationRequest
+import org.collie.translation.ipc.v1.TranslationResult
+import java.nio.charset.StandardCharsets
+import java.security.SecureRandom
+import java.util.ArrayDeque
+import java.util.LinkedHashMap
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/** v1 provider. Every entry point authenticates the Binder UID before any dispatch. */
+class TranslationProviderService : Service() {
+    private data class Route(val source: String, val target: String) {
+        fun wire() = RouteCapability().also {
+            it.sourceTag = source
+            it.targetTag = target
+            it.readiness = TranslationContract.READINESS_READY
+            it.supportedDetectionModes = TranslationContract.DETECTION_FIXED_SOURCE
+        }
+    }
+
+    private data class RetainedToken(val uid: Int, val sessionToken: String, val requestToken: String)
+    private data class Retained(val expiresAt: Long)
+    private data class RetiredSession(val caller: ProviderCaller, val revoked: Boolean)
+    private class WorkRecord(val requestToken: String) {
+        var accepted = false
+        var terminal = false
+        var buffered: TranslationResult? = null
+        var schedulerRequest: Request? = null
+    }
+    private class ProviderSession(
+        val token: String,
+        val caller: ProviderCaller,
+        val grantEpoch: Long,
+        val capabilityEpoch: Long,
+        val callback: ITranslationCallback,
+        val schedulerSession: Session,
+    ) {
+        val requests = mutableMapOf<String, WorkRecord>()
+        var retired = false
+        lateinit var deathRecipient: IBinder.DeathRecipient
+    }
+
+    private val lock = processLock
+    private val catalogRefreshLock = Any()
+    private lateinit var models: HardenedModels
+    private lateinit var grants: ProviderGrantStore
+    private var gateway: TranslationGateway? = null
+    private val capability = ProviderCapabilityEpoch()
+    private var catalogSnapshot = ProviderCatalogSnapshot(emptyList(), capability.value)
+    private val sessions = linkedMapOf<String, ProviderSession>()
+    private val retired = LinkedHashMap<String, RetiredSession>()
+    private val retainedTokens = LinkedHashMap<RetainedToken, Retained>(256, 0.75f, true)
+    private val random = SecureRandom()
+    private val cleanup = Executors.newSingleThreadScheduledExecutor()
+
+    override fun onCreate() {
+        super.onCreate()
+        models = HardenedModels(applicationContext)
+        grants = ProviderGrantStore(applicationContext)
+        cleanup.scheduleAtFixedRate({ synchronized(lock) { pruneTokensLocked() } }, 100, 100, TimeUnit.MILLISECONDS)
+        synchronized(lock) { current = this }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !ProviderTrust.configured() ||
+            intent?.action != SERVICE_ACTION) return null
+        return binder
+    }
+
+    override fun onDestroy() {
+        cleanup.shutdownNow()
+        synchronized(lock) {
+            sessions.values.toList().forEach { retireLocked(it, revoked = false) }
+            gateway?.close()
+            gateway = null
+            if (current === this) current = null
+        }
+        super.onDestroy()
+    }
+
+    private val binder = object : ITranslationProvider.Stub() {
+        override fun getCapabilities(clientProtocolVersion: Int): CapabilitySnapshot {
+            val uid = Binder.getCallingUid()
+            val caller = authenticate(uid) ?: return unauthorizedSnapshot()
+            if (!grants.granted(caller)) return baseSnapshot(TranslationContract.STATUS_GRANT_REQUIRED)
+            if (clientProtocolVersion < MIN_VERSION) return baseSnapshot(TranslationContract.STATUS_PROTOCOL_MISMATCH)
+            refreshCatalog()
+            synchronized(lock) {
+                if (!grants.granted(caller)) return baseSnapshot(TranslationContract.STATUS_GRANT_REQUIRED)
+                val catalog = catalogSnapshot
+                if (catalog.packs.size > TranslationContract.MAX_ROUTES) return baseSnapshot(TranslationContract.STATUS_INTERNAL_ERROR)
+                val grantEpoch = grants.epoch(caller)
+                return baseSnapshot(TranslationContract.STATUS_OK).also { result ->
+                    result.protocolVersion = PROTOCOL_VERSION
+                    result.minSupportedClientVersion = MIN_VERSION
+                    result.capabilityEpoch = catalog.capabilityEpoch
+                    result.grantEpoch = grantEpoch
+                    result.providerFlags = TranslationContract.FLAG_SUPPORTS_PAIR_SETUP_INTENT
+                    result.maxInputUtf16 = TranslationContract.MAX_INPUT_UTF16
+                    result.maxInputUtf8 = TranslationContract.MAX_INPUT_UTF8
+                    result.maxOutputUtf16 = TranslationContract.MAX_OUTPUT_UTF16
+                    result.maxOutputUtf8 = TranslationContract.MAX_OUTPUT_UTF8
+                    result.maxOutstandingPerCaller = TranslationContract.MAX_OUTSTANDING_PER_CALLER_CEILING
+                    result.routes = ArrayList(catalog.packs.map { Route(it.source, it.target).wire() })
+                }
+            }
+        }
+
+        override fun openSession(callback: ITranslationCallback?, clientProtocolVersion: Int): SessionOpenResult {
+            val uid = Binder.getCallingUid()
+            val caller = authenticate(uid) ?: return openResult(TranslationContract.STATUS_NOT_AUTHORIZED)
+            if (callback == null) return openResult(TranslationContract.STATUS_INVALID_INPUT)
+            if (!grants.granted(caller)) return openResult(TranslationContract.STATUS_GRANT_REQUIRED)
+            if (clientProtocolVersion < MIN_VERSION) return openResult(TranslationContract.STATUS_PROTOCOL_MISMATCH)
+            refreshCatalog()
+            synchronized(lock) {
+                if (!grants.granted(caller)) return openResult(TranslationContract.STATUS_GRANT_REVOKED)
+                if (sessions.values.count { !it.retired && it.caller.uid == uid } >= TranslationContract.MAX_SESSIONS_PER_CALLER) {
+                    return openResult(TranslationContract.STATUS_TOO_MANY_SESSIONS)
+                }
+                val engine = gatewayLocked() ?: return openResult(TranslationContract.STATUS_ENGINE_UNAVAILABLE)
+                val opened = engine.openSession() as? SessionOpening.Opened ?: return openResult(TranslationContract.STATUS_ENGINE_UNAVAILABLE)
+                val token = sessionToken()
+                val session = ProviderSession(token, caller, grants.epoch(caller), catalogSnapshot.capabilityEpoch, callback, opened.session)
+                session.deathRecipient = IBinder.DeathRecipient { synchronized(lock) { retireLocked(session, revoked = false) } }
+                try { callback.asBinder().linkToDeath(session.deathRecipient, 0) } catch (_: RemoteException) {
+                    engine.closeSession(opened.session)
+                    return openResult(TranslationContract.STATUS_SESSION_INVALID)
+                }
+                sessions[token] = session
+                return SessionOpenResult().also {
+                    it.statusCode = TranslationContract.STATUS_OK
+                    it.negotiatedProtocolVersion = minOf(clientProtocolVersion, PROTOCOL_VERSION)
+                    it.sessionToken = token
+                    it.grantEpoch = session.grantEpoch
+                    it.capabilityEpoch = session.capabilityEpoch
+                }
+            }
+        }
+
+        override fun submitTranslation(request: TranslationRequest?): SubmitAck {
+            val uid = Binder.getCallingUid()
+            val caller = authenticate(uid) ?: return ack(TranslationContract.STATUS_NOT_AUTHORIZED)
+            if (request == null) return ack(TranslationContract.STATUS_INVALID_INPUT)
+            val sessionToken = request.sessionToken ?: return ack(TranslationContract.STATUS_INVALID_INPUT)
+            val requestToken = request.requestToken ?: return ack(TranslationContract.STATUS_INVALID_INPUT)
+            val sourceTag = request.sourceTag ?: return ack(TranslationContract.STATUS_INVALID_INPUT)
+            val targetTag = request.targetTag ?: return ack(TranslationContract.STATUS_INVALID_INPUT)
+            val text = request.text ?: return ack(TranslationContract.STATUS_INVALID_INPUT)
+            if (!TOKEN.matches(sessionToken) || !REQUEST_TOKEN.matches(requestToken)) {
+                return ack(TranslationContract.STATUS_INVALID_INPUT)
+            }
+            refreshCatalog()
+            synchronized(lock) {
+                val catalog = catalogSnapshot
+                val session = sessions[sessionToken]
+                if (session == null || session.caller != caller || session.retired) {
+                    return ack(retired[sessionToken]?.let { if (it.caller == caller && it.revoked) TranslationContract.STATUS_GRANT_REVOKED else TranslationContract.STATUS_SESSION_INVALID }
+                        ?: TranslationContract.STATUS_SESSION_INVALID)
+                }
+                if (!grants.granted(caller) || grants.epoch(caller) != session.grantEpoch) {
+                    retireLocked(session, revoked = true)
+                    return ack(TranslationContract.STATUS_GRANT_REVOKED)
+                }
+                if (request.detectionMode != TranslationContract.DETECTION_FIXED_SOURCE || !canonicalTag(sourceTag) ||
+                    !canonicalTag(targetTag) || sourceTag == targetTag || !validUnicode(text)) {
+                    return ack(TranslationContract.STATUS_INVALID_INPUT)
+                }
+                if (text.length > TranslationContract.MAX_INPUT_UTF16 || utf8Size(text) > TranslationContract.MAX_INPUT_UTF8) {
+                    return ack(TranslationContract.STATUS_INPUT_TOO_LARGE)
+                }
+                val route = Route(sourceTag, targetTag)
+                val pack = catalog.packs.firstOrNull { it.source == route.source && it.target == route.target }
+                    ?: return ack(if (models.approvedPacks().any { it.source == route.source && it.target == route.target })
+                        TranslationContract.STATUS_ROUTE_NEEDS_SETUP else TranslationContract.STATUS_UNSUPPORTED_ROUTE)
+                pruneTokensLocked()
+                val tokenKey = RetainedToken(uid, session.token, request.requestToken)
+                if (requestToken in session.requests || retainedTokens.containsKey(tokenKey)) {
+                    return ack(TranslationContract.STATUS_DUPLICATE_REQUEST)
+                }
+                if (sessions.values.filter { it.caller.uid == uid }.sumOf { activeCount(it) } >= TranslationContract.MAX_OUTSTANDING_PER_CALLER_CEILING) {
+                    return ack(TranslationContract.STATUS_BUSY)
+                }
+                val work = WorkRecord(requestToken)
+                session.requests[requestToken] = work
+                val engine = gatewayLocked() ?: run { session.requests.remove(requestToken); return ack(TranslationContract.STATUS_ENGINE_UNAVAILABLE) }
+                val admission = engine.submit(session.schedulerSession, text, pack) { outcome ->
+                    complete(session, work, outcome)
+                }
+                when (admission) {
+                    is Admission.Rejected -> {
+                        session.requests.remove(request.requestToken)
+                        return ack(status(admission.error))
+                    }
+                    is Admission.Accepted -> {
+                        work.schedulerRequest = admission.request
+                        work.accepted = true
+                        work.buffered?.let { deliverLocked(session, work, it) }
+                        return SubmitAck().also {
+                            it.statusCode = TranslationContract.STATUS_ACCEPTED
+                            it.capabilityEpoch = session.capabilityEpoch
+                            it.grantEpoch = session.grantEpoch
+                        }
+                    }
+                }
+            }
+        }
+
+        override fun cancelRequest(sessionToken: String?, requestToken: String?): Int {
+            val uid = Binder.getCallingUid()
+            val caller = authenticate(uid) ?: return TranslationContract.STATUS_NOT_AUTHORIZED
+            if (sessionToken == null || requestToken == null || !TOKEN.matches(sessionToken) || !REQUEST_TOKEN.matches(requestToken)) return TranslationContract.STATUS_INVALID_INPUT
+            synchronized(lock) {
+                val session = sessions[sessionToken] ?: return if (retired[sessionToken]?.let { it.caller == caller && it.revoked } == true)
+                    TranslationContract.STATUS_GRANT_REVOKED else TranslationContract.STATUS_SESSION_INVALID
+                if (session.caller != caller || session.retired) return TranslationContract.STATUS_SESSION_INVALID
+                if (!grants.granted(caller) || grants.epoch(caller) != session.grantEpoch) {
+                    retireLocked(session, revoked = true)
+                    return TranslationContract.STATUS_GRANT_REVOKED
+                }
+                val work = session.requests[requestToken] ?: return TranslationContract.STATUS_NOT_FOUND
+                if (work.terminal) return TranslationContract.STATUS_NOT_FOUND
+                gateway?.cancel(session.schedulerSession, work.schedulerRequest ?: return TranslationContract.STATUS_NOT_FOUND)
+                return TranslationContract.STATUS_OK
+            }
+        }
+
+        override fun closeSession(sessionToken: String?) {
+            val uid = Binder.getCallingUid()
+            val caller = authenticate(uid) ?: return
+            if (sessionToken == null || !TOKEN.matches(sessionToken)) return
+            synchronized(lock) {
+                val session = sessions[sessionToken] ?: return
+                if (session.caller == caller && session.caller.uid == uid) retireLocked(session, revoked = false)
+            }
+        }
+    }
+
+    private fun complete(session: ProviderSession, work: WorkRecord, outcome: Outcome) {
+        synchronized(lock) {
+            if (work.terminal) return
+            val result = TranslationResult().also {
+                it.sessionToken = session.token
+                it.requestToken = work.requestToken
+                it.capabilityEpoch = session.capabilityEpoch
+                it.grantEpoch = session.grantEpoch
+                when (outcome) {
+                    is Outcome.Success -> if (validUnicode(outcome.text) && outcome.text.length <= TranslationContract.MAX_OUTPUT_UTF16 &&
+                        utf8Size(outcome.text) <= TranslationContract.MAX_OUTPUT_UTF8) {
+                        it.statusCode = TranslationContract.STATUS_OK
+                        it.translatedText = outcome.text
+                    } else it.statusCode = TranslationContract.STATUS_OUTPUT_TOO_LARGE
+                    is Outcome.Failure -> it.statusCode = status(outcome.error)
+                }
+            }
+            if (!work.accepted) {
+                work.buffered = result
+                return
+            }
+            deliverLocked(session, work, result)
+        }
+    }
+
+    private fun deliverLocked(session: ProviderSession, work: WorkRecord, result: TranslationResult) {
+        work.buffered = null
+        if (session.retired || sessions[session.token] !== session || !grants.granted(session.caller) ||
+            grants.epoch(session.caller) != session.grantEpoch || session.capabilityEpoch != catalogSnapshot.capabilityEpoch) {
+            session.requests.remove(work.requestToken)
+            work.terminal = true
+            return
+        }
+        work.terminal = true
+        session.requests.remove(work.requestToken)
+        val key = RetainedToken(session.caller.uid, session.token, work.requestToken)
+        retainedTokens[key] = Retained(SystemClock.elapsedRealtime() + TOKEN_RETENTION_MS)
+        pruneTokensLocked()
+        try { session.callback.onTranslationResult(result) } catch (_: RemoteException) {
+            retireLocked(session, revoked = false)
+        } catch (_: RuntimeException) {
+            retireLocked(session, revoked = false)
+        }
+    }
+
+    private fun refreshCatalog() = synchronized(catalogRefreshLock) {
+        val found = try { runBlocking { withContext(Dispatchers.IO) { models.installedPacks() } } } catch (_: Throwable) { emptyList() }
+        val normalized = found.filter { canonicalTag(it.source) && canonicalTag(it.target) && it.source != it.target }
+            .distinctBy { it.source to it.target }
+            .sortedWith(compareBy(ModelPack::source, ModelPack::target))
+        val nextRoutes = normalized.map { Route(it.source, it.target) }
+        synchronized(lock) {
+            val changed = capability.update(nextRoutes.map { it.source to it.target })
+            catalogSnapshot = ProviderCatalogSnapshot(normalized.toList(), capability.value)
+            if (changed) {
+                sessions.values.toList().forEach { session ->
+                    if (!session.retired) {
+                        try {
+                            session.callback.onCapabilitiesChanged(CapabilityChangeEvent().also {
+                                it.sessionToken = session.token
+                                it.capabilityEpoch = catalogSnapshot.capabilityEpoch
+                                it.grantEpoch = session.grantEpoch
+                                it.reasonCode = TranslationContract.REASON_ROUTES_CHANGED
+                            })
+                        } catch (_: Throwable) { }
+                        retireLocked(session, revoked = false)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun authenticate(uid: Int): ProviderCaller? = ProviderTrust.resolveUid(this, uid)
+
+    private fun gatewayLocked(): TranslationGateway? {
+        if (gateway != null) return gateway
+        return try { runBlocking(Dispatchers.IO) { TranslationGateway.create(models) }.also { gateway = it } } catch (_: Throwable) { null }
+    }
+
+    private fun retireLocked(session: ProviderSession, revoked: Boolean) {
+        if (session.retired) return
+        session.retired = true
+        sessions.remove(session.token)
+        retired[session.token] = RetiredSession(session.caller, revoked)
+        while (retired.size > 64) retired.remove(retired.keys.first())
+        runCatching { session.callback.asBinder().unlinkToDeath(session.deathRecipient, 0) }
+        session.requests.values.forEach { it.terminal = true; it.buffered = null }
+        session.requests.clear()
+        gateway?.closeSession(session.schedulerSession)
+    }
+
+    private fun baseSnapshot(status: Int) = CapabilitySnapshot().also {
+        it.statusCode = status
+        it.routes = arrayListOf()
+        if (status == TranslationContract.STATUS_GRANT_REQUIRED || status == TranslationContract.STATUS_PROTOCOL_MISMATCH) {
+            it.protocolVersion = PROTOCOL_VERSION
+            it.minSupportedClientVersion = MIN_VERSION
+        }
+    }
+
+    private fun unauthorizedSnapshot() = baseSnapshot(TranslationContract.STATUS_NOT_AUTHORIZED)
+    private fun openResult(status: Int) = SessionOpenResult().also { it.statusCode = status }
+    private fun ack(status: Int) = SubmitAck().also { it.statusCode = status }
+
+    private fun activeCount(session: ProviderSession) = session.requests.values.count { !it.terminal }
+
+    private fun pruneTokensLocked() {
+        val now = SystemClock.elapsedRealtime()
+        retainedTokens.entries.removeAll { it.value.expiresAt <= now }
+        while (retainedTokens.size > MAX_RETAINED_TOKENS) retainedTokens.remove(retainedTokens.keys.first())
+    }
+
+    private fun sessionToken(): String = ByteArray(24).also(random::nextBytes).joinToString("") { "%02x".format(it) }
+
+    companion object {
+        const val SERVICE_ACTION = "org.collie.translation.ipc.v1.action.TRANSLATE"
+        const val ONBOARD_OR_SETUP_ACTION = "org.collie.translation.ipc.v1.action.ONBOARD_OR_SETUP"
+        const val EXTRA_SOURCE_TAG = "org.collie.translation.ipc.v1.extra.SOURCE_TAG"
+        const val EXTRA_TARGET_TAG = "org.collie.translation.ipc.v1.extra.TARGET_TAG"
+        const val EXTRA_CLIENT_PROTOCOL_VERSION = "org.collie.translation.ipc.v1.extra.CLIENT_PROTOCOL_VERSION"
+        const val EXTRA_RESULT_STATE = "org.collie.translation.ipc.v1.extra.RESULT_STATE"
+        private const val PROTOCOL_VERSION = 1
+        private const val MIN_VERSION = 1
+        private const val MAX_RETAINED_TOKENS = 256
+        private const val TOKEN_RETENTION_MS = 5 * 60 * 1000L
+        private val TOKEN = Regex("[A-Za-z0-9_-]{16,128}")
+        private val REQUEST_TOKEN = Regex("[A-Za-z0-9_-]{1,64}")
+        private val TAG = Regex("^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?(-([a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*$")
+        private val processLock = Any()
+        @Volatile private var current: TranslationProviderService? = null
+
+        internal fun revoke(context: android.content.Context, caller: ProviderCaller): Boolean = synchronized(processLock) {
+            val changed = ProviderGrantStore(context).revoke(caller)
+            if (changed) {
+                current?.sessions?.values?.filter { it.caller == caller }?.toList()?.forEach {
+                    current?.retireLocked(it, revoked = true)
+                }
+            }
+            changed
+        }
+
+        internal fun grant(context: android.content.Context, caller: ProviderCaller): Long = synchronized(processLock) {
+            ProviderGrantStore(context).grant(caller)
+        }
+
+        internal fun isGranted(context: android.content.Context, caller: ProviderCaller): Boolean = synchronized(processLock) {
+            ProviderGrantStore(context).granted(caller)
+        }
+
+        internal fun routeReady(context: android.content.Context, source: String, target: String): Boolean = try {
+            runBlocking(Dispatchers.IO) {
+                val installed = HardenedModels(context).installedPacks()
+                    .filter { canonicalTag(it.source) && canonicalTag(it.target) && it.source != it.target }
+                    .map { it.source to it.target }
+                ProviderCapabilityEpoch().also { it.update(installed) }.ready(source, target)
+            }
+        } catch (_: Throwable) { false }
+
+        internal fun routeSetupAvailable(context: android.content.Context, source: String, target: String): Boolean = try {
+            HardenedModels(context).approvedPacks().any { it.source == source && it.target == target }
+        } catch (_: Throwable) { false }
+
+        internal fun validOnboardingTag(tag: String): Boolean = canonicalTag(tag)
+
+        internal fun canonicalTag(tag: String): Boolean {
+            if (tag.length !in 2..35 || !tag.all { it.code < 128 } || !TAG.matches(tag) || tag in setOf("iw", "in", "ji", "und")) return false
+            return try { Locale.forLanguageTag(tag).toLanguageTag() == tag } catch (_: RuntimeException) { false }
+        }
+
+        internal fun validUnicode(text: String): Boolean {
+            var index = 0
+            while (index < text.length) {
+                val char = text[index]
+                if (char.isHighSurrogate()) {
+                    if (index + 1 >= text.length || !text[index + 1].isLowSurrogate()) return false
+                    index += 2
+                } else {
+                    if (char.isLowSurrogate()) return false
+                    index++
+                }
+            }
+            return true
+        }
+
+        private fun utf8Size(text: String) = text.toByteArray(StandardCharsets.UTF_8).size
+
+        private fun status(error: TranslationError): Int = when (error) {
+            TranslationError.INVALID_INPUT -> TranslationContract.STATUS_INVALID_INPUT
+            TranslationError.INPUT_TOO_LARGE -> TranslationContract.STATUS_INPUT_TOO_LARGE
+            TranslationError.MODEL_NOT_INSTALLED -> TranslationContract.STATUS_ROUTE_UNAVAILABLE
+            TranslationError.UNSUPPORTED_LANGUAGE -> TranslationContract.STATUS_UNSUPPORTED_ROUTE
+            TranslationError.BUSY -> TranslationContract.STATUS_BUSY
+            TranslationError.CANCELLED -> TranslationContract.STATUS_CANCELLED
+            TranslationError.TIMEOUT -> TranslationContract.STATUS_TIMEOUT
+            TranslationError.OUTPUT_TOO_LARGE -> TranslationContract.STATUS_OUTPUT_TOO_LARGE
+            TranslationError.ENGINE_UNAVAILABLE -> TranslationContract.STATUS_ENGINE_UNAVAILABLE
+            TranslationError.INTERNAL_ERROR -> TranslationContract.STATUS_INTERNAL_ERROR
+        }
+    }
+}

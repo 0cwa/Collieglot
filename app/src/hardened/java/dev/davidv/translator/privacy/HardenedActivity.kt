@@ -211,6 +211,7 @@ class HardenedActivity : ComponentActivity() {
       addView(status)
       addView(translate)
       addView(Button(context, null, 0, R.style.CollieglotSecondaryButton).apply { setText(R.string.model_setup_open); setOnClickListener { startActivity(Intent(this@HardenedActivity, dev.davidv.translator.ui.ModelSetupActivity::class.java)) } })
+      addView(Button(context, null, 0, R.style.CollieglotSecondaryButton).apply { setText(R.string.provider_access_open); setOnClickListener { startActivity(Intent(this@HardenedActivity, dev.davidv.translator.ipc.ProviderAccessActivity::class.java)) } })
     }
     setCollieglotContent(android.widget.ScrollView(this).apply { isFillViewport = true; addView(layout) })
   }
