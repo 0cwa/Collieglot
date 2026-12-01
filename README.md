@@ -1,5 +1,9 @@
 # Collieglot
 
+<p align="center">
+  <img src="fastlane/metadata/android/en-US/images/icon.png" alt="Collieglot icon" width="240">
+</p>
+
 Collieglot is a fork of [Offline Translator](https://github.com/DavidVentura/offline-translator) for on-device text translation on Android. The hardened build offers translation directions from the approved model packs installed on your device. See [model setup](docs/models/POLICY.md) for the files to import and [Collieglot releases](https://github.com/0cwa/collieglot/releases) for each release’s supported directions.
 
 ## Upstream Offline Translator

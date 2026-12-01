@@ -52,8 +52,8 @@ android {
     applicationId = if (collieglotProduction) "org.collieglot.translator" else "dev.davidv.translator"
     minSdk = 23
     targetSdk = 36
-    versionCode = if (collieglotProduction) 1 else 32
-    versionName = if (collieglotProduction) "0.1.0" else "0.8.7"
+    versionCode = if (collieglotProduction) 2 else 32
+    versionName = if (collieglotProduction) "0.1.1" else "0.8.7"
     manifestPlaceholders["collieglotAppLabel"] = if (collieglotProduction) "@string/collieglot_name" else "@string/hardened_app_name"
     buildConfigField("String", "TRANSLATION_CLIENT_PACKAGE", buildConfigString("im.collie.app.trailblazer"))
     buildConfigField("String", "TRANSLATION_CLIENT_SIGNER_SHA256", buildConfigString(translationClientSigner))
@@ -117,6 +117,11 @@ android {
         matchingFallbacks += listOf("release")
         proguardFiles("proguard-hardened-test.pro")
       }
+    }
+  }
+  if (hardenedProfile && translationClientSigner.matches(Regex("[A-Fa-f0-9]{64}"))) {
+    buildTypes.forEach { buildType ->
+      sourceSets.getByName(buildType.name).manifest.srcFile("src/translationProvider/AndroidManifest.xml")
     }
   }
   if (hardenedProfile) testBuildType = "releaseLike"

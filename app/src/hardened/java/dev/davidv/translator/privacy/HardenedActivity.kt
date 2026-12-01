@@ -20,6 +20,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import dev.davidv.translator.R
+import dev.davidv.translator.ipc.ProviderAccessActivity
+import dev.davidv.translator.ipc.ProviderTrust
 import dev.davidv.translator.engine.TranslationGateway
 import dev.davidv.translator.gateway.TranslationError
 import dev.davidv.translator.models.HardenedModels
@@ -176,6 +178,7 @@ class HardenedActivity : ComponentActivity() {
   private var modelLoadFailed = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    setTheme(R.style.Theme_Collieglot)
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     super.onCreate(null)
     session = ViewModelProvider(this)[SensitiveSession::class.java]
@@ -211,7 +214,12 @@ class HardenedActivity : ComponentActivity() {
       addView(status)
       addView(translate)
       addView(Button(context, null, 0, R.style.CollieglotSecondaryButton).apply { setText(R.string.model_setup_open); setOnClickListener { startActivity(Intent(this@HardenedActivity, dev.davidv.translator.ui.ModelSetupActivity::class.java)) } })
-      addView(Button(context, null, 0, R.style.CollieglotSecondaryButton).apply { setText(R.string.provider_access_open); setOnClickListener { startActivity(Intent(this@HardenedActivity, dev.davidv.translator.ipc.ProviderAccessActivity::class.java)) } })
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && ProviderTrust.configured()) {
+        addView(Button(context, null, 0, R.style.CollieglotSecondaryButton).apply {
+          setText(R.string.provider_access_open)
+          setOnClickListener { startActivity(Intent(this@HardenedActivity, ProviderAccessActivity::class.java)) }
+        })
+      }
     }
     setCollieglotContent(android.widget.ScrollView(this).apply { isFillViewport = true; addView(layout) })
   }

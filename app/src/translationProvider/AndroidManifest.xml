@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <queries tools:node="replace">
+    <package android:name="im.collie.app.trailblazer" />
+  </queries>
+  <application>
+    <service android:name=".ipc.TranslationProviderService" android:exported="true">
+      <intent-filter><action android:name="org.collie.translation.ipc.v1.action.TRANSLATE" /></intent-filter>
+    </service>
+    <activity android:name=".ipc.ProviderOnboardingActivity" android:exported="true" android:launchMode="standard" android:excludeFromRecents="true" android:taskAffinity="">
+      <intent-filter><action android:name="org.collie.translation.ipc.v1.action.ONBOARD_OR_SETUP" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
+    </activity>
+    <activity android:name=".ipc.ProviderAccessActivity" android:exported="false" android:excludeFromRecents="true" />
+  </application>
+</manifest>
