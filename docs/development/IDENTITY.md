@@ -1,3 +1,13 @@
 # Development identity and lineage
 
-Keep upstream packages and normal merge ancestry. Propose `org.collieglot.translator.dev` as a development application ID and derive any provider authorities from that ID; check the merged manifest and installed APK for collisions when the hardened profile exists. This is a proposal, not an implemented or globally reserved identity. Production package, name, signer and distribution remain explicit decisions. Keep changes small and attributable, record upstream base and retirement conditions, and review behavioral invariants after upstream merges. No remote creation or publication follows from local development.
+Keep upstream packages and normal merge ancestry. The ordinary upstream build
+uses `dev.davidv.translator`. The hardened development build uses
+`org.collieglot.translator.dev` and the label Collieglot Dev. The hardened
+production build uses `org.collieglot.translator` and the label Collieglot.
+All three use the same source namespace and distinct Android application IDs.
+Derive provider authorities from the running application's ID.
+
+Build, sign, and publish production artifacts with the
+[Collieglot release workflow](../release/README.md). Record the upstream base
+and retirement conditions for downstream hooks and verify them after upstream
+merges.
