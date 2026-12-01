@@ -28,10 +28,10 @@ Language packs contain the full translation models, translation happens _on your
 
 ## Screenshots
 
-[<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/03_transliteration.png" width="200px">](fastlane/metadata/android/en-US/images/phoneScreenshots/03_transliteration.png)
-[<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/02_image_translation.png" width="200px">](fastlane/metadata/android/en-US/images/phoneScreenshots/02_image_translation.png)
-[<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/05_language_packs.png" width="200px">](fastlane/metadata/android/en-US/images/phoneScreenshots/05_language_packs.png)
-[<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/07_dictionary.png" width="200px">](fastlane/metadata/android/en-US/images/phoneScreenshots/07_dictionary.png)
+[<img src="https://raw.githubusercontent.com/DavidVentura/offline-translator/master/fastlane/metadata/android/en-US/images/phoneScreenshots/03_transliteration.png" width="200px">](https://raw.githubusercontent.com/DavidVentura/offline-translator/master/fastlane/metadata/android/en-US/images/phoneScreenshots/03_transliteration.png)
+[<img src="https://raw.githubusercontent.com/DavidVentura/offline-translator/master/fastlane/metadata/android/en-US/images/phoneScreenshots/02_image_translation.png" width="200px">](https://raw.githubusercontent.com/DavidVentura/offline-translator/master/fastlane/metadata/android/en-US/images/phoneScreenshots/02_image_translation.png)
+[<img src="https://raw.githubusercontent.com/DavidVentura/offline-translator/master/fastlane/metadata/android/en-US/images/phoneScreenshots/05_language_packs.png" width="200px">](https://raw.githubusercontent.com/DavidVentura/offline-translator/master/fastlane/metadata/android/en-US/images/phoneScreenshots/05_language_packs.png)
+[<img src="https://raw.githubusercontent.com/DavidVentura/offline-translator/master/fastlane/metadata/android/en-US/images/phoneScreenshots/07_dictionary.png" width="200px">](https://raw.githubusercontent.com/DavidVentura/offline-translator/master/fastlane/metadata/android/en-US/images/phoneScreenshots/07_dictionary.png)
 
 https://github.com/user-attachments/assets/bf774a4f-3d58-49b7-b4e2-cb30eb395b39
 
