@@ -18,7 +18,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.davidv.translator.R
 import dev.davidv.translator.models.HardenedModels
 import dev.davidv.translator.ui.ModelSetupActivity
 import java.io.File
@@ -153,10 +152,12 @@ class ModelSetupDeviceTest {
           val headingTextSize = all.filterIsInstance<TextView>().first().textSize
           assertTrue("Heading should grow at 200% font scale ($originalTextSize to $headingTextSize px)", headingTextSize > originalTextSize)
           val scroll = all.filterIsInstance<android.widget.ScrollView>().single()
-          val choose = button(activity, activity.getString(R.string.model_setup_choose))
+          val chooseId = activity.resources.getIdentifier("model_setup_choose", "string", activity.packageName)
+          val choose = button(activity, activity.getString(chooseId))
           assertTrue(choose.text.isNotBlank())
           assertTrue(choose.isEnabled)
-          val close = button(activity, activity.getString(R.string.model_setup_cancel))
+          val closeId = activity.resources.getIdentifier("model_setup_cancel", "string", activity.packageName)
+          val close = button(activity, activity.getString(closeId))
           for (action in listOf(choose, close)) {
             val bounds = Rect(0, 0, action.width, action.height)
             scroll.offsetDescendantRectToMyCoords(action, bounds)
