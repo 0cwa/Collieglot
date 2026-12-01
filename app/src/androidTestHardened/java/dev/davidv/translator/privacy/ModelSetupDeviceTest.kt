@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Rect
 import android.net.Uri
 import android.os.SystemClock
 import android.content.pm.PackageManager
@@ -17,6 +18,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.davidv.translator.R
 import dev.davidv.translator.models.HardenedModels
 import dev.davidv.translator.ui.ModelSetupActivity
 import java.io.File
@@ -151,23 +153,20 @@ class ModelSetupDeviceTest {
           val headingTextSize = all.filterIsInstance<TextView>().first().textSize
           assertTrue("Heading should grow at 200% font scale ($originalTextSize to $headingTextSize px)", headingTextSize > originalTextSize)
           val scroll = all.filterIsInstance<android.widget.ScrollView>().single()
-          scroll.isSmoothScrollingEnabled = false
-          val id = app.resources.getIdentifier("model_setup_choose", "string", app.packageName)
-          val choose = button(activity, app.getString(id))
+          val choose = button(activity, activity.getString(R.string.model_setup_choose))
           assertTrue(choose.text.isNotBlank())
           assertTrue(choose.isEnabled)
-          assertTrue(scroll.getChildAt(0).height > 0)
-          assertTrue(scroll.requestChildRectangleOnScreen(choose, android.graphics.Rect(0, 0, choose.width, choose.height), true) || choose.getLocalVisibleRect(android.graphics.Rect()))
-          val visible = android.graphics.Rect()
-          assertTrue(choose.getLocalVisibleRect(visible))
-          assertEquals(choose.width, visible.width())
-          assertEquals(choose.height, visible.height())
-          scroll.fullScroll(View.FOCUS_DOWN)
-          val close = all.filterIsInstance<Button>().last()
-          val closeRect = android.graphics.Rect()
-          assertTrue(close.getLocalVisibleRect(closeRect))
-          assertEquals(close.width, closeRect.width())
-          assertEquals(close.height, closeRect.height())
+          val close = button(activity, activity.getString(R.string.model_setup_cancel))
+          for (action in listOf(choose, close)) {
+            val bounds = Rect(0, 0, action.width, action.height)
+            scroll.offsetDescendantRectToMyCoords(action, bounds)
+            // Align within the padded viewport so system bars do not cover the action.
+            scroll.scrollTo(0, bounds.top - scroll.paddingTop)
+            val visible = Rect()
+            assertTrue("${action.text} should be reachable by scrolling", action.getLocalVisibleRect(visible))
+            assertEquals("Visible width of ${action.text}", action.width, visible.width())
+            assertEquals("Visible height of ${action.text}", action.height, visible.height())
+          }
         }
       } finally {
         original?.let { saved -> scenario.onActivity { it.resources.updateConfiguration(saved, it.resources.displayMetrics) } }
