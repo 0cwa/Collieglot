@@ -50,6 +50,7 @@ internal data class ModelAsset(val id: String, val role: String, val encoding: S
 internal data class ModelPack(val id: String, val source: String, val target: String, val engine: String, val assets: List<ModelAsset>)
 internal class ModelPolicy private constructor(private val packs: Map<String, ModelPack>) {
     fun resolve(id: String): ModelPack = packs[id] ?: throw IllegalArgumentException("unapproved pack")
+    fun approvedPacks(): List<ModelPack> = packs.values.toList()
 
     companion object {
         /* Caller must supply only the APK-bundled asset; never use downloaded policy data. */

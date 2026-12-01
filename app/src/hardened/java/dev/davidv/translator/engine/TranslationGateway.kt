@@ -3,26 +3,25 @@ package dev.davidv.translator.engine
 import dev.davidv.translator.gateway.VerifiedLanguageSnapshot
 import dev.davidv.translator.models.HardenedModels
 import dev.davidv.translator.models.ModelGenerationStore
+import dev.davidv.translator.models.ModelPack
 import dev.davidv.translator.scheduler.Admission
 import dev.davidv.translator.scheduler.BoundedTranslationScheduler
 import dev.davidv.translator.scheduler.EngineCancellation
 import dev.davidv.translator.scheduler.Outcome
 import dev.davidv.translator.scheduler.Request
-import dev.davidv.translator.scheduler.SelectedLanguageUnsupported
 import dev.davidv.translator.scheduler.SelectedModelUnavailable
 import dev.davidv.translator.scheduler.Session
 import dev.davidv.translator.scheduler.SessionOpening
 import dev.davidv.translator.scheduler.TranslationEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import uniffi.bindings.detectLanguageRecord
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /** Only gateway-created snapshots can name a generation. */
-private class ApprovedSnapshot(val selection: ModelGenerationStore.Selection) : VerifiedLanguageSnapshot {
-    override fun supports(source: String?, target: String) = target == "en" && (source == null || source == "es")
+internal class ApprovedSnapshot(val selection: ModelGenerationStore.Selection, private val pack: ModelPack) : VerifiedLanguageSnapshot {
+    override fun supports(source: String?, target: String) = source == pack.source && target == pack.target
 }
 
 /** A single scheduler owns all native calls. Every call unloads its route after it drains. */
@@ -30,15 +29,14 @@ internal class TranslationGateway private constructor(private val models: Harden
     private val closed = AtomicBoolean()
     private val adapter = GatewayEngine(
         acquire = models::gatewayLease,
-        open = HardenedEngine(models)::open,
-        detect = { text -> detectLanguageRecord(text, null)?.let { if (it.isReliable) it.language else null } },
+        open = HardenedEngine::open,
     )
     private val scheduler = BoundedTranslationScheduler(adapter)
 
     fun openSession(): SessionOpening = scheduler.openSession()
-    fun submit(session: Session, text: String, source: String?, target: String, callback: (Outcome) -> Unit): Admission {
-        val snapshot = models.gatewaySelection()?.let(::ApprovedSnapshot)
-        return scheduler.submit(session, text, source, target, snapshot, callback)
+    fun submit(session: Session, text: String, pack: ModelPack, callback: (Outcome) -> Unit): Admission {
+        val snapshot = models.gatewaySelection(pack)?.let { ApprovedSnapshot(it, pack) }
+        return scheduler.submit(session, text, pack.source, pack.target, snapshot, callback)
     }
     fun cancel(session: Session, request: Request) = scheduler.cancel(session, request)
     fun closeSession(session: Session) = scheduler.closeSession(session)
@@ -61,7 +59,7 @@ internal class TranslationGateway private constructor(private val models: Harden
             val created = AtomicReference<TranslationGateway?>()
             try {
                 return withContext(Dispatchers.IO) {
-                    models.initializeGateway()
+                    models.installedPacks()
                     TranslationGateway(models).also { created.set(it) }
                 }
             } catch (failure: Throwable) {
@@ -77,7 +75,6 @@ internal class TranslationGateway private constructor(private val models: Harden
 internal class GatewayEngine(
     private val acquire: (ModelGenerationStore.Selection, () -> Boolean) -> ModelGenerationStore.Lease?,
     private val open: (ModelGenerationStore.Lease) -> VerifiedEngine,
-    private val detect: (String) -> String?,
 ) : TranslationEngine {
     @Volatile private var poisoned = false
     fun isPoisoned(): Boolean = poisoned
@@ -93,13 +90,9 @@ internal class GatewayEngine(
         val lease = try { acquire(selection) { cancellation.isCancelled } } catch (_: java.util.concurrent.CancellationException) {
             throw EngineException(EngineFailure.CLOSED)
         } catch (_: Throwable) { throw SelectedModelUnavailable() } ?: throw SelectedModelUnavailable()
-        try {
-            if (cancellation.isCancelled) throw EngineException(EngineFailure.CLOSED)
-            if (source == null && detect(text) != "es") throw SelectedLanguageUnsupported()
-            if (cancellation.isCancelled) throw EngineException(EngineFailure.CLOSED)
-        } catch (failure: Throwable) {
+        if (cancellation.isCancelled) {
             lease.close()
-            throw failure
+            throw EngineException(EngineFailure.CLOSED)
         }
         val engine = try { open(lease) } catch (failure: EngineException) {
             if (failure.ownershipUncertain) poisoned = true

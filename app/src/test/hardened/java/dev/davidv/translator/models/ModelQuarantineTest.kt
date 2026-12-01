@@ -275,7 +275,7 @@ class ModelQuarantineTest {
     }
     private fun hash(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it.toInt() and 255) }
     internal fun gzip(b: ByteArray) = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(b) } }.toByteArray()
-    internal fun policy(wire: ByteArray, installed: ByteArray, encoding: String = "gzip"): ModelPolicy {
+    internal fun policy(wire: ByteArray, installed: ByteArray, encoding: String = "gzip", twoPacks: Boolean = false): ModelPolicy {
         val original = File("app/src/hardened/assets/model-policy.json").readText()
         val item = Regex("\\{\\s*\"id\": \"mozilla-esen-model\".*?\"provenance\": \"mozilla-archive-e7957fc\"\\s*}", RegexOption.DOT_MATCHES_ALL).find(original)!!.value
         fun asset(id: String, role: String) = item.replace("mozilla-esen-model", id).replace("\"role\": \"model\"", "\"role\": \"$role\"")
@@ -284,8 +284,11 @@ class ModelQuarantineTest {
             .replace("4aed7734152ae0045d1a69ae49c86cfda18f53c61f90e95e1d1de1c7c7c3b033", hash(installed)).replace("31561787", installed.size.toString())
         val start = original.indexOf("      \"assets\": [")
         val end = original.indexOf("\n      ]", start)
-        val text = original.substring(0, start) + "      \"assets\": [" + listOf(asset("model-one", "model"), asset("model-two", "shortlist"), asset("model-three", "vocabulary")).joinToString(",") + original.substring(end)
-        return ModelPolicy.parseBundled(text)
+        val first = original.substring(original.indexOf("    {"), start) + "      \"assets\": [" +
+            listOf(asset("model-one", "model"), asset("model-two", "shortlist"), asset("model-three", "vocabulary")).joinToString(",") + original.substring(end, original.indexOf("\n    }", end) + 6)
+        val packs = if (twoPacks) "$first,${first.replace("base-memory-es-en", "base-memory-fr-en")
+            .replace("\"source\": \"es\"", "\"source\": \"fr\"").replace("\"id\": \"model-", "\"id\": \"fr-model-")}" else first
+        return ModelPolicy.parseBundled("{\"version\":1,\"packs\":[$packs]}")
     }
     private fun runCase(expectedWire: ByteArray, installed: ByteArray, supplied: ByteArray, encoding: String = "gzip", space: Long = Long.MAX_VALUE, cancel: Boolean = false, success: Boolean = false) {
         val root = kotlin.io.path.createTempDirectory("quarantine-test").toFile()

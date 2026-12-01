@@ -27,8 +27,8 @@ class HardenedTranslationTest {
   private val engine = "slimt-intgemm-alpha-v1"
   private lateinit var models: HardenedModels
 
-  @Before fun clearModel() { models = HardenedModels(app); models.remove() }
-  @After fun removeModel() { models.remove() }
+  @Before fun clearModel() { models = HardenedModels(app); models.remove(pack) }
+  @After fun removeModel() { models.remove(pack) }
 
   private fun resourceId(name: String, type: String): Int {
     val id = app.resources.getIdentifier(name, type, app.packageName)
@@ -72,15 +72,20 @@ class HardenedTranslationTest {
     (field.get(null) as Map<String, Int>).keys.toSet()
   }
 
-  @Test fun missingModelIsReportedOnlyAfterExplicitAction() {
+  private fun clickTranslate(scenario: ActivityScenario<HardenedActivity>) {
+    val translate = resourceId("hardened_translate", "id")
+    awaitState(scenario) { it.findViewById<Button>(translate).isEnabled }
+    scenario.onActivity { it.findViewById<Button>(translate).performClick() }
+  }
+
+  @Test fun missingModelDoesNotPresentAnAvailableDirection() {
     launch("Hola mundo.").use { scenario ->
-      scenario.onActivity { activity ->
-        assertEquals("", activity.findViewById<TextView>(resourceId("hardened_output", "id")).text.toString())
-        assertEquals(app.getString(resourceId("hardened_preview", "string")), activity.findViewById<TextView>(resourceId("hardened_status", "id")).text.toString())
-        activity.findViewById<Button>(resourceId("hardened_translate", "id")).performClick()
-      }
       awaitState(scenario) { it.findViewById<TextView>(resourceId("hardened_status", "id")).text.toString() == app.getString(resourceId("hardened_missing_model", "string")) }
-      scenario.onActivity { assertEquals("", it.findViewById<TextView>(resourceId("hardened_output", "id")).text.toString()) }
+      scenario.onActivity {
+        assertFalse(it.findViewById<Button>(resourceId("hardened_translate", "id")).isEnabled)
+        assertEquals(android.view.View.GONE, it.findViewById<TextView>(resourceId("hardened_model_direction", "id")).visibility)
+        assertEquals("", it.findViewById<TextView>(resourceId("hardened_output", "id")).text.toString())
+      }
     }
   }
 
@@ -104,8 +109,8 @@ class HardenedTranslationTest {
       launch("Hola mundo.").use { scenario ->
         scenario.onActivity { activity ->
           assertEquals("", activity.findViewById<TextView>(resourceId("hardened_output", "id")).text.toString())
-          activity.findViewById<Button>(resourceId("hardened_translate", "id")).performClick()
         }
+        clickTranslate(scenario)
         awaitState(scenario, retryAfterDrain = attempt > 0) { it.findViewById<TextView>(resourceId("hardened_output", "id")).text.isNotEmpty() }
         scenario.onActivity { activity ->
           val output = activity.findViewById<TextView>(resourceId("hardened_output", "id")).text.toString()
@@ -119,7 +124,7 @@ class HardenedTranslationTest {
   @Test fun backgroundCancelsAndDoesNotDeliverStaleResult() {
     installApprovedFixture()
     launch("Hola mundo. ".repeat(400)).use { scenario ->
-      scenario.onActivity { it.findViewById<Button>(resourceId("hardened_translate", "id")).performClick() }
+      clickTranslate(scenario)
       awaitState(scenario) { activity ->
         val session = ViewModelProvider(activity)[SensitiveSession::class.java]
         val field = SensitiveSession::class.java.getDeclaredField("request").apply { isAccessible = true }
@@ -130,7 +135,7 @@ class HardenedTranslationTest {
       assertTrue("the real request did not acquire a model lease", liveLeasePaths().isNotEmpty())
       val leasedPath = synchronized(ModelGenerationStore) {
         val path = liveLeasePaths().singleOrNull() ?: throw AssertionError("lease drained before removal could be observed")
-        models.remove()
+        models.remove(pack)
         assertTrue("removal deleted a live generation", File(path).isDirectory)
         path
       }
@@ -150,7 +155,7 @@ class HardenedTranslationTest {
   @Test fun pauseWithoutStopCancelsAdmittedRequest() {
     installApprovedFixture()
     launch("Hola mundo. ".repeat(400)).use { scenario ->
-      scenario.onActivity { it.findViewById<Button>(resourceId("hardened_translate", "id")).performClick() }
+      clickTranslate(scenario)
       awaitState(scenario) { activity ->
         val session = ViewModelProvider(activity)[SensitiveSession::class.java]
         val field = SensitiveSession::class.java.getDeclaredField("request").apply { isAccessible = true }

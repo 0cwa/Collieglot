@@ -28,6 +28,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ModelSetupDeviceTest {
   private val app: Context = ApplicationProvider.getApplicationContext()
+  private val pack = "mozilla-base-memory-es-en"
   private val instrumentation = InstrumentationRegistry.getInstrumentation()
   private fun pickerFilter() = IntentFilter(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); addDataType("*/*") }
   private fun views(view: View): List<View> = listOf(view) + if (view is ViewGroup) (0 until view.childCount).flatMap { views(view.getChildAt(it)) } else emptyList()
@@ -87,7 +88,7 @@ class ModelSetupDeviceTest {
 
   @Test fun translationWithoutModelDoesNotOpenSetupOrPicker() {
     val models = HardenedModels(app)
-    models.remove()
+    models.remove(pack)
     val monitor = instrumentation.addMonitor(pickerFilter(), null, false)
     val setupMonitor = instrumentation.addMonitor(ModelSetupActivity::class.java.name, null, false)
     val token = PendingImport.put("Hola mundo")
@@ -110,9 +111,9 @@ class ModelSetupDeviceTest {
         assertTrue("missing-model result not shown", missing)
         assertEquals(0, monitor.hits)
         assertEquals(0, setupMonitor.hits)
-        assertNull(models.gatewaySelection())
+        assertTrue(models.installedPacks().none { it.id == pack })
       }
-    } finally { instrumentation.removeMonitor(monitor); instrumentation.removeMonitor(setupMonitor); models.remove() }
+    } finally { instrumentation.removeMonitor(monitor); instrumentation.removeMonitor(setupMonitor); models.remove(pack) }
   }
 
   @Suppress("DEPRECATION")
@@ -177,7 +178,7 @@ class ModelSetupDeviceTest {
 
   @Test fun withdrawingNeverReadyProviderRemovesStagingAndCannotActivate() {
     val models = HardenedModels(app)
-    models.remove()
+    models.remove(pack)
     val uri = Uri.parse("content://org.collieglot.translator.dev.test.stalled/file")
     val result = Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     val monitor = instrumentation.addMonitor(pickerFilter(), Instrumentation.ActivityResult(Activity.RESULT_OK, result), true)
@@ -206,14 +207,14 @@ class ModelSetupDeviceTest {
       } finally { scenario.close() }
       await("withdrawal retained staged path") { root.listFiles()?.none { it.name.startsWith("setup-") } != false }
       SystemClock.sleep(16_000) // Let the test-only provider close; late activation must remain impossible.
-      assertNull(models.gatewaySelection())
+      assertTrue(models.installedPacks().none { it.id == pack })
       assertTrue(root.listFiles()?.none { it.name.startsWith("setup-") } != false)
-    } finally { instrumentation.removeMonitor(monitor); models.remove() }
+    } finally { instrumentation.removeMonitor(monitor); models.remove(pack) }
   }
 
   @Test fun approvedWireFilesActivateAndRemovalIsExplicit() {
     val models = HardenedModels(app)
-    models.remove()
+    models.remove(pack)
     try {
       val hashes = mapOf(
         "model" to "54247f1e057180bca1d404dfd5c12836f65bc96cef7af98e59e55acb8bd093b1",
@@ -249,17 +250,17 @@ class ModelSetupDeviceTest {
           if (!installed) SystemClock.sleep(100)
         }
         assertTrue("approved wire setup did not complete", installed)
-        assertNotNull(models.gatewaySelection())
+        assertTrue(models.installedPacks().any { it.id == pack })
         scenario.onActivity { button(it, "Remove installed model").performClick() }
         val dialog = androidx.test.uiautomator.UiDevice.getInstance(instrumentation)
         val confirm = dialog.wait(androidx.test.uiautomator.Until.findObject(
           androidx.test.uiautomator.By.text(java.util.regex.Pattern.compile("(?i)remove"))), 5_000)
         assertNotNull("removal confirmation missing", confirm)
         confirm!!.click()
-        await("model was not removed") { models.gatewaySelection() == null }
+        await("model was not removed") { models.installedPacks().none { it.id == pack } }
       }
     } finally {
-      models.remove()
+      models.remove(pack)
     }
   }
 }

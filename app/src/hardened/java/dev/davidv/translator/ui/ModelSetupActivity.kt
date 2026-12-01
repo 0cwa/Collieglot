@@ -16,7 +16,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import dev.davidv.translator.R
 import dev.davidv.translator.models.HardenedModels
-import dev.davidv.translator.models.ModelPolicy
+import dev.davidv.translator.models.ModelPack
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +24,11 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal class SetupSelection : ViewModel() { val selected = mutableListOf<Uri>(); var pickerPending = false }
+internal class SetupSelection : ViewModel() {
+    val selected = mutableListOf<Uri>()
+    var pickerPending = false
+    var packId: String? = null
+}
 
 /** The only inputs are selected through the system picker, one approved role at a time. */
 class ModelSetupActivity : ComponentActivity() {
@@ -41,6 +45,9 @@ class ModelSetupActivity : ComponentActivity() {
     private val roles = listOf("model", "shortlist", "vocabulary")
     private val selection get() = ViewModelProvider(this)[SetupSelection::class.java]
     private val selected get() = selection.selected
+    private val models by lazy { HardenedModels(applicationContext) }
+    private val packs by lazy { models.approvedPacks() }
+    private val pack get() = packs.firstOrNull { it.id == selection.packId } ?: packs.firstOrNull()
     private var discardResult = false
     private var waitingForInstall = false
     private var recoveredStaging = false
@@ -48,6 +55,9 @@ class ModelSetupActivity : ComponentActivity() {
     private val attempt = SetupAttempt()
     private lateinit var status: TextView
     private lateinit var choose: Button
+    private lateinit var choosePack: Button
+    private lateinit var remove: Button
+    private lateinit var explanation: TextView
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         selection.pickerPending = false
         if (discardResult) {
@@ -65,12 +75,41 @@ class ModelSetupActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
+        if (selection.packId == null) selection.packId = savedInstanceState?.getString("pack_id") ?: packs.firstOrNull()?.id
         discardResult = shouldDiscardRestoredResult(
             savedInstanceState?.getInt("selection_count", 0) ?: 0,
             selected.isNotEmpty(), savedInstanceState?.getBoolean("picker_pending") ?: false
         )
         status = TextView(this).apply { textSize = 16f; accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE }
         choose = Button(this, null, 0, R.style.CollieglotPrimaryButton).apply { setText(R.string.model_setup_choose); setOnClickListener { selection.pickerPending = true; picker.launch(arrayOf("application/octet-stream", "application/gzip", "*/*")) } }
+        choosePack = Button(this, null, 0, R.style.CollieglotSecondaryButton).apply {
+            visibility = if (packs.size > 1) android.view.View.VISIBLE else android.view.View.GONE
+            setOnClickListener {
+                android.app.AlertDialog.Builder(context)
+                    .setTitle(R.string.model_setup_select_pack)
+                    .setSingleChoiceItems(packs.map { it.directionLabel(context) }.toTypedArray(), packs.indexOfFirst { it.id == selection.packId }) { dialog, index ->
+                        selection.packId = packs[index].id
+                        selected.clear()
+                        describePack()
+                        render("Choose the model file.")
+                        dialog.dismiss()
+                    }.show().window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+        explanation = TextView(this)
+        remove = Button(this).apply {
+            setText(R.string.model_setup_remove)
+            setOnClickListener {
+                val target = pack ?: return@setOnClickListener
+                android.app.AlertDialog.Builder(this@ModelSetupActivity)
+                    .setMessage(getString(R.string.model_setup_confirm_remove, target.directionLabel(context)))
+                    .setNegativeButton(R.string.model_setup_cancel, null)
+                    .setPositiveButton(R.string.model_setup_remove_confirmed) { _, _ -> removeModel(target) }
+                    .show()
+            }
+        }
+        describePack()
+        setSetupEnabled(pack != null)
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val padding = (24 * resources.displayMetrics.density).toInt()
@@ -80,30 +119,23 @@ class ModelSetupActivity : ComponentActivity() {
                 setTextAppearance(R.style.CollieglotHeading)
                 ViewCompat.setAccessibilityHeading(this, true)
             })
-            addView(TextView(context).apply { setText(R.string.model_setup_explanation) })
+            addView(choosePack)
+            addView(explanation)
             addView(status)
             addView(choose)
-            addView(Button(context).apply {
-                text = "Remove installed model"
-                setOnClickListener {
-                    android.app.AlertDialog.Builder(this@ModelSetupActivity)
-                        .setMessage("Remove the installed Spanish to English model?")
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Remove") { _, _ -> removeModel() }
-                        .show()
-                }
-            })
+            addView(remove)
             addView(Button(context).apply { setText(R.string.model_setup_cancel); setOnClickListener { finish() } })
         }
         setCollieglotContent(ScrollView(this).apply { isFillViewport = true; addView(layout) })
+        if (pack == null) return
         if (acquire()) {
-            try { cleanImports() } catch (_: Exception) { choose.isEnabled = false; render("Could not clean up model files."); return }
+            try { cleanImports() } catch (_: Exception) { setSetupEnabled(false); render("Could not clean up model files."); return }
             finally { release() }
             render(if (recoveredStaging) "Previous setup files were removed. Choose the model file."
                 else "Choose the ${roles.getOrElse(selected.size) { "model" }} file.")
         } else {
             waitingForInstall = true
-            choose.isEnabled = false
+            setSetupEnabled(false)
             render("Finishing the previous setup…")
         }
         lifecycleScope.launch {
@@ -113,7 +145,7 @@ class ModelSetupActivity : ComponentActivity() {
                     try {
                         if (!acquire()) { waitingForInstall = true; return@collect }
                         try { cleanImports() } finally { release() }
-                        choose.isEnabled = true
+                        setSetupEnabled(true)
                         render(if (recoveredStaging) "Previous setup files were removed. Choose the model file." else "Choose the model file.")
                     } catch (_: Exception) { render("Could not clean up model files.") }
                 }
@@ -123,6 +155,7 @@ class ModelSetupActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("selection_count", selected.size)
         outState.putBoolean("picker_pending", selection.pickerPending)
+        outState.putString("pack_id", selection.packId)
         super.onSaveInstanceState(outState)
     }
     override fun onDestroy() {
@@ -144,29 +177,47 @@ class ModelSetupActivity : ComponentActivity() {
         return root
     }
     private fun render(message: String) { status.text = message }
-    private fun removeModel() {
+    private fun setSetupEnabled(enabled: Boolean) {
+        choose.isEnabled = enabled
+        choosePack.isEnabled = enabled
+        remove.isEnabled = enabled
+    }
+
+    private fun describePack() {
+        val selectedPack = pack
+        if (selectedPack == null) {
+            explanation.setText(R.string.model_setup_no_packs)
+            return
+        }
+        val names = roles.map { role -> Uri.parse(selectedPack.assets.single { it.role == role }.url).lastPathSegment }
+        val label = selectedPack.directionLabel(this)
+        choosePack.text = label
+        explanation.text = getString(R.string.model_setup_explanation, label, names[0], names[1], names[2])
+    }
+
+    private fun removeModel(target: ModelPack) {
         if (!acquire()) { render("Another setup is in progress."); return }
-        choose.isEnabled = false
+        setSetupEnabled(false)
         lifecycleScope.launch {
             try {
-                withContext(Dispatchers.IO) { HardenedModels(applicationContext).remove() }
+                withContext(Dispatchers.IO) { models.remove(target.id) }
+                selected.clear()
                 render("Model removed. Choose the files to install it again.")
             } catch (_: kotlinx.coroutines.CancellationException) { throw kotlinx.coroutines.CancellationException() }
             catch (_: Exception) { render("Could not remove the model. Try again.") }
-            finally { release(); choose.isEnabled = true }
+            finally { release(); setSetupEnabled(true) }
         }
     }
     private fun install() {
+        val target = pack ?: return
         if (!acquire()) { render("Another setup is in progress."); return }
-        choose.isEnabled = false
+        setSetupEnabled(false)
         render("Verifying and installing the model…")
         val inputs = selected.toList()
         selected.clear()
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    val policy = ModelPolicy.parseBundled(assets.open("model-policy.json").bufferedReader().use { it.readText() })
-                    val pack = policy.resolve(HardenedModels.GATEWAY_PACK)
                     val root = cleanImports()
                     // Open all picker documents before staging any bytes. A provider that stalls
                     // while opening cannot strand a partially copied file.
@@ -181,7 +232,7 @@ class ModelSetupActivity : ComponentActivity() {
                     try {
                         roles.forEachIndexed { index, role ->
                             coroutineContext.ensureActive()
-                            val limit = pack.assets.single { it.role == role }.wire.length
+                            val limit = target.assets.single { it.role == role }.wire.length
                             val (file, output) = attempt.create(root)
                             files[role] = file
                             val fd = handles[index].fileDescriptor
@@ -193,10 +244,9 @@ class ModelSetupActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        val models = HardenedModels(applicationContext)
                         val job = coroutineContext[kotlinx.coroutines.Job]!!
-                        models.importWire(HardenedModels.GATEWAY_PACK, files) { !job.isActive || attempt.isWithdrawn() }.use { stage ->
-                            models.activate(stage, HardenedModels.GATEWAY_ENGINE, commit = attempt::commit) { !job.isActive || attempt.isWithdrawn() }
+                        models.importWire(target.id, files) { !job.isActive || attempt.isWithdrawn() }.use { stage ->
+                            models.activate(stage, target.engine, commit = attempt::commit) { !job.isActive || attempt.isWithdrawn() }
                         }
                     } finally {
                         handles.forEach { try { it.close() } catch (_: IOException) {} }
@@ -207,8 +257,8 @@ class ModelSetupActivity : ComponentActivity() {
                 }
                 render("Model installed and verified. Return to translation.")
             } catch (_: kotlinx.coroutines.CancellationException) { throw kotlinx.coroutines.CancellationException() }
-            catch (_: Exception) { choose.isEnabled = true; render("Model setup failed. Check the selected files and try again.") }
-            finally { release(); choose.isEnabled = true }
+            catch (_: Exception) { render("Model setup failed. Check the selected files and try again.") }
+            finally { release(); setSetupEnabled(true) }
         }
     }
 }

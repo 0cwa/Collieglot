@@ -12,6 +12,13 @@ import java.util.concurrent.ConcurrentHashMap
 internal object ModelGenerationStore {
     @ConsistentCopyVisibility
     internal data class Selection internal constructor(val packId: String, val generation: String, val policyDigest: String)
+
+    /** Unrelated catalog entries must not invalidate an installed pack. */
+    internal fun packStamp(pack: ModelPack): String = hex(MessageDigest.getInstance("SHA-256")
+        .digest("${pack.source}\n${pack.target}\n${generationId(pack)}".toByteArray(Charsets.UTF_8)))
+
+    internal fun matchesPack(selection: Selection, pack: ModelPack): Boolean =
+        selection.packId == pack.id && selection.generation.startsWith(generationId(pack) + "-")
     private val published = ConcurrentHashMap<String, Selection>()
     private val leases = mutableMapOf<String, Int>()
     private val initialized = mutableSetOf<String>()
