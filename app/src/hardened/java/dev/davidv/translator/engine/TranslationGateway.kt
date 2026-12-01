@@ -14,7 +14,6 @@ import dev.davidv.translator.scheduler.Session
 import dev.davidv.translator.scheduler.SessionOpening
 import dev.davidv.translator.scheduler.TranslationEngine
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -30,7 +29,8 @@ internal class ApprovedSnapshot(val selection: ModelGenerationStore.Selection, p
 internal class TranslationGateway private constructor(private val shared: SharedGateway) : AutoCloseable {
     private val released = AtomicBoolean()
 
-    fun openSession(): SessionOpening = shared.scheduler.openSession()
+    fun openSession(waitForActiveCancellationDrain: Boolean = false): SessionOpening =
+        shared.scheduler.openSession(waitForActiveCancellationDrain)
     fun submit(session: Session, text: String, pack: ModelPack, callback: (Outcome) -> Unit): Admission {
         val snapshot = shared.models.gatewaySelection(pack)?.let { ApprovedSnapshot(it, pack) }
         return shared.scheduler.submit(session, text, pack.source, pack.target, snapshot, callback)
@@ -44,15 +44,14 @@ internal class TranslationGateway private constructor(private val shared: Shared
     private class SharedGateway(val models: HardenedModels) {
         val adapter = GatewayEngine(acquire = models::gatewayLease, open = HardenedEngine::open)
         val scheduler = BoundedTranslationScheduler(adapter)
-        @Volatile var closing = false
-        @Volatile var poisoned = false
+        var closing = false
+        var poisoned = false
 
         fun close(afterDrain: (Boolean) -> Unit) {
             scheduler.close()
             drain.execute {
                 scheduler.awaitWorker()
-                poisoned = adapter.isPoisoned()
-                afterDrain(poisoned)
+                afterDrain(adapter.isPoisoned())
             }
         }
     }
@@ -62,35 +61,25 @@ internal class TranslationGateway private constructor(private val shared: Shared
         private val creation = Mutex()
         private var shared: SharedGateway? = null
         private var references = 0
-        private val claimed = AtomicBoolean()
         private val drain = Executors.newSingleThreadExecutor { task -> Thread(task, "gateway-drain").apply { isDaemon = true } }
 
         /** Reads verified activation state off the caller's thread and returns a reference-counted handle. */
         suspend fun create(models: HardenedModels): TranslationGateway = creation.withLock {
-            while (true) {
-                val existing = synchronized(lock) {
-                    shared?.takeIf { !it.closing }?.also { references++ }
-                }
-                if (existing != null) return@withLock TranslationGateway(existing)
-                val closing = synchronized(lock) { shared?.takeIf { it.closing } }
-                if (closing?.poisoned == true) throw IllegalStateException("gateway native cleanup failed")
-                if (closing != null || !claimed.compareAndSet(false, true)) {
-                    delay(25)
-                    continue
-                }
-                try {
-                    val created = withContext(Dispatchers.IO) {
-                        models.installedPacks()
-                        SharedGateway(models)
+            val existing = synchronized(lock) {
+                shared?.also {
+                    check(!it.closing) {
+                        if (it.poisoned) "gateway native cleanup failed" else "gateway still draining"
                     }
-                    synchronized(lock) { shared = created; references = 1 }
-                    return@withLock TranslationGateway(created)
-                } catch (failure: Throwable) {
-                    claimed.set(false)
-                    throw failure
+                    references++
                 }
             }
-            error("unreachable")
+            if (existing != null) return@withLock TranslationGateway(existing)
+
+            withContext(Dispatchers.IO) { models.installedPacks() }
+            // Allocate only after returning from the cancellable dispatcher handoff.
+            val created = SharedGateway(models)
+            synchronized(lock) { shared = created; references = 1 }
+            TranslationGateway(created)
         }
 
         private fun release(gateway: SharedGateway) {
@@ -104,10 +93,7 @@ internal class TranslationGateway private constructor(private val shared: Shared
                 synchronized(lock) {
                     if (shared === closeNow) {
                         closeNow.poisoned = poisoned
-                        if (!poisoned) {
-                            shared = null
-                            claimed.set(false)
-                        }
+                        if (!poisoned) shared = null
                     }
                 }
             }

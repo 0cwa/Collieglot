@@ -76,6 +76,7 @@ class TranslationProviderService : Service() {
     private lateinit var models: HardenedModels
     private lateinit var grants: ProviderGrantStore
     private var gateway: TranslationGateway? = null
+    private var destroyed = false
     private val capability = ProviderCapabilityEpoch()
     private var catalogSnapshot = ProviderCatalogSnapshot(emptyList(), capability.value)
     private val sessions = linkedMapOf<String, ProviderSession>()
@@ -99,8 +100,9 @@ class TranslationProviderService : Service() {
     }
 
     override fun onDestroy() {
-        cleanup.shutdownNow()
         synchronized(lock) {
+            destroyed = true
+            cleanup.shutdownNow()
             sessions.values.toList().forEach { retireLocked(it, revoked = false) }
             gateway?.close()
             gateway = null
@@ -117,6 +119,7 @@ class TranslationProviderService : Service() {
             if (clientProtocolVersion < MIN_VERSION) return baseSnapshot(TranslationContract.STATUS_PROTOCOL_MISMATCH)
             refreshCatalog()
             synchronized(lock) {
+                if (destroyed) return baseSnapshot(TranslationContract.STATUS_ENGINE_UNAVAILABLE)
                 if (!grants.granted(caller)) return baseSnapshot(TranslationContract.STATUS_GRANT_REQUIRED)
                 val catalog = catalogSnapshot
                 if (catalog.packs.size > TranslationContract.MAX_ROUTES) return baseSnapshot(TranslationContract.STATUS_INTERNAL_ERROR)
@@ -145,12 +148,13 @@ class TranslationProviderService : Service() {
             if (clientProtocolVersion < MIN_VERSION) return openResult(TranslationContract.STATUS_PROTOCOL_MISMATCH)
             refreshCatalog()
             synchronized(lock) {
+                if (destroyed) return openResult(TranslationContract.STATUS_ENGINE_UNAVAILABLE)
                 if (!grants.granted(caller)) return openResult(TranslationContract.STATUS_GRANT_REVOKED)
                 if (sessions.values.count { !it.retired && it.caller.uid == uid } >= TranslationContract.MAX_SESSIONS_PER_CALLER) {
                     return openResult(TranslationContract.STATUS_TOO_MANY_SESSIONS)
                 }
                 val engine = gatewayLocked() ?: return openResult(TranslationContract.STATUS_ENGINE_UNAVAILABLE)
-                val opened = engine.openSession() as? SessionOpening.Opened ?: return openResult(TranslationContract.STATUS_ENGINE_UNAVAILABLE)
+                val opened = engine.openSession(waitForActiveCancellationDrain = true) as? SessionOpening.Opened ?: return openResult(TranslationContract.STATUS_ENGINE_UNAVAILABLE)
                 val token = sessionToken()
                 val session = ProviderSession(token, caller, grants.epoch(caller), catalogSnapshot.capabilityEpoch, callback, opened.session)
                 session.deathRecipient = IBinder.DeathRecipient { synchronized(lock) { retireLocked(session, revoked = false) } }
@@ -183,6 +187,7 @@ class TranslationProviderService : Service() {
             }
             refreshCatalog()
             synchronized(lock) {
+                if (destroyed) return ack(TranslationContract.STATUS_SESSION_INVALID)
                 val catalog = catalogSnapshot
                 val session = sessions[sessionToken]
                 if (session == null || session.caller != caller || session.retired) {
@@ -242,6 +247,7 @@ class TranslationProviderService : Service() {
             val caller = authenticate(uid) ?: return TranslationContract.STATUS_NOT_AUTHORIZED
             if (sessionToken == null || requestToken == null || !TOKEN.matches(sessionToken) || !REQUEST_TOKEN.matches(requestToken)) return TranslationContract.STATUS_INVALID_INPUT
             synchronized(lock) {
+                if (destroyed) return TranslationContract.STATUS_SESSION_INVALID
                 val session = sessions[sessionToken] ?: return if (retired[sessionToken]?.let { it.caller == caller && it.revoked } == true)
                     TranslationContract.STATUS_GRANT_REVOKED else TranslationContract.STATUS_SESSION_INVALID
                 if (session.caller != caller || session.retired) return TranslationContract.STATUS_SESSION_INVALID
@@ -261,6 +267,7 @@ class TranslationProviderService : Service() {
             val caller = authenticate(uid) ?: return
             if (sessionToken == null || !TOKEN.matches(sessionToken)) return
             synchronized(lock) {
+                if (destroyed) return
                 val session = sessions[sessionToken] ?: return
                 if (session.caller == caller && session.caller.uid == uid) retireLocked(session, revoked = false)
             }
@@ -268,8 +275,10 @@ class TranslationProviderService : Service() {
     }
 
     private fun complete(session: ProviderSession, work: WorkRecord, outcome: Outcome) {
+        // Model setup can change an active route without a new client RPC.
+        refreshCatalog()
         synchronized(lock) {
-            if (work.terminal) return
+            if (destroyed || work.terminal) return
             val result = TranslationResult().also {
                 it.sessionToken = session.token
                 it.requestToken = work.requestToken
@@ -294,10 +303,14 @@ class TranslationProviderService : Service() {
 
     private fun deliverLocked(session: ProviderSession, work: WorkRecord, result: TranslationResult) {
         work.buffered = null
-        if (session.retired || sessions[session.token] !== session || !grants.granted(session.caller) ||
+        if (destroyed || session.retired || sessions[session.token] !== session || !grants.granted(session.caller) ||
             grants.epoch(session.caller) != session.grantEpoch || session.capabilityEpoch != catalogSnapshot.capabilityEpoch) {
             session.requests.remove(work.requestToken)
             work.terminal = true
+            return
+        }
+        if (authenticate(session.caller.uid) != session.caller) {
+            retireLocked(session, revoked = false)
             return
         }
         work.terminal = true
@@ -312,18 +325,24 @@ class TranslationProviderService : Service() {
         }
     }
 
-    private fun refreshCatalog() = synchronized(catalogRefreshLock) {
-        val found = try { runBlocking { withContext(Dispatchers.IO) { models.installedPacks() } } } catch (_: Throwable) { emptyList() }
-        val normalized = found.filter { canonicalTag(it.source) && canonicalTag(it.target) && it.source != it.target }
-            .distinctBy { it.source to it.target }
-            .sortedWith(compareBy(ModelPack::source, ModelPack::target))
-        val nextRoutes = normalized.map { Route(it.source, it.target) }
-        synchronized(lock) {
-            val changed = capability.update(nextRoutes.map { it.source to it.target })
-            catalogSnapshot = ProviderCatalogSnapshot(normalized.toList(), capability.value)
-            if (changed) {
+    private fun refreshCatalog() {
+        synchronized(catalogRefreshLock) {
+            if (synchronized(lock) { destroyed }) return
+            val found = try {
+                runBlocking { withContext(Dispatchers.IO) { models.installedPacks() } }
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            val normalized = found.filter { canonicalTag(it.source) && canonicalTag(it.target) && it.source != it.target }
+                .distinctBy { it.source to it.target }
+                .sortedWith(compareBy(ModelPack::source, ModelPack::target))
+            synchronized(lock) {
+                if (destroyed) return
+                val changed = capability.update(normalized.map { it.source to it.target })
+                catalogSnapshot = ProviderCatalogSnapshot(normalized, capability.value)
+                if (!changed) return
                 sessions.values.toList().forEach { session ->
-                    if (!session.retired) {
+                    if (authenticate(session.caller.uid) == session.caller) {
                         try {
                             session.callback.onCapabilitiesChanged(CapabilityChangeEvent().also {
                                 it.sessionToken = session.token
@@ -331,9 +350,12 @@ class TranslationProviderService : Service() {
                                 it.grantEpoch = session.grantEpoch
                                 it.reasonCode = TranslationContract.REASON_ROUTES_CHANGED
                             })
-                        } catch (_: Throwable) { }
-                        retireLocked(session, revoked = false)
+                        } catch (_: RemoteException) {
+                            // The session is retired below whether or not its caller received the event.
+                        } catch (_: RuntimeException) {
+                        }
                     }
+                    retireLocked(session, revoked = false)
                 }
             }
         }
