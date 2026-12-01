@@ -7,14 +7,27 @@ tests=(app/build/outputs/apk/androidTest/hardened/releaseLike/*androidTest.apk)
 [[ "${#app[@]}" == 1 && "${#tests[@]}" == 1 ]]
 command_line="$ANDROID_HOME/cmdline-tools/latest/bin"
 image="system-images;android-30;google_apis;x86_64"
-"$command_line/sdkmanager" --install emulator "$image"
-printf 'no\n' | "$command_line/avdmanager" create avd --name collieglot-api30 --package "$image"
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
+export ANDROID_USER_HOME="$RUNNER_TEMP/collieglot-android"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+"$command_line/sdkmanager" --install platform-tools emulator "$image"
+adb version
+printf 'no\n' | "$command_line/avdmanager" create avd --name collieglot-api30 --package "$image" \
+  --path "$ANDROID_AVD_HOME/collieglot-api30.avd"
+"$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx collieglot-api30
 
 "$ANDROID_HOME/emulator/emulator" -avd collieglot-api30 -no-snapshot -no-audio \
   -no-window -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
 emulator_pid=$!
 trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
-if ! timeout 180 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q "^1"; do sleep 2; done'; then
+if ! timeout 180 bash -c '
+  while kill -0 "$1" 2>/dev/null; do
+    if adb shell getprop sys.boot_completed 2>/dev/null | grep -q "^1"; then exit 0; fi
+    sleep 2
+  done
+  exit 1
+' _ "$emulator_pid"; then
   cat "$RUNNER_TEMP/emulator.log" >&2
   exit 1
 fi
