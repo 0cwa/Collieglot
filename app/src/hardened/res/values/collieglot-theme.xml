@@ -23,6 +23,10 @@
         <item name="android:textColorSecondary">@color/collieglot_on_surface_variant</item>
     </style>
 
+    <style name="Theme.Collieglot.Starting" parent="Theme.Collieglot">
+        <item name="android:windowBackground">@drawable/collieglot_starting_window</item>
+    </style>
+
     <style name="CollieglotHeading" parent="android:TextAppearance.Material.Title">
         <item name="android:textColor">@color/collieglot_on_surface</item>
         <item name="android:textSize">24sp</item>

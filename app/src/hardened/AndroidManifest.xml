@@ -44,7 +44,7 @@
     <provider android:name="androidx.startup.InitializationProvider" tools:node="remove" />
     <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" tools:node="remove" />
     <activity android:name=".ui.ModelSetupActivity" android:exported="false" android:excludeFromRecents="true" />
-    <activity android:name=".privacy.HardenedActivity" android:exported="true" android:excludeFromRecents="true" android:persistableMode="persistNever">
+    <activity android:name=".privacy.HardenedActivity" android:theme="@style/Theme.Collieglot.Starting" android:exported="true" android:excludeFromRecents="true" android:persistableMode="persistNever">
       <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
     </activity>
     <activity android:name=".privacy.ImportActivity" android:exported="true" android:noHistory="true" android:excludeFromRecents="true" android:taskAffinity="" android:persistableMode="persistNever">

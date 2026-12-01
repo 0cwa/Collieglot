@@ -49,8 +49,8 @@ android {
     applicationId = if (collieglotProduction) "org.collieglot.translator" else "dev.davidv.translator"
     minSdk = 23
     targetSdk = 36
-    versionCode = if (collieglotProduction) 1 else 32
-    versionName = if (collieglotProduction) "0.1.0" else "0.8.7"
+    versionCode = if (collieglotProduction) 2 else 32
+    versionName = if (collieglotProduction) "0.1.1" else "0.8.7"
     manifestPlaceholders["collieglotAppLabel"] = if (collieglotProduction) "@string/collieglot_name" else "@string/hardened_app_name"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
