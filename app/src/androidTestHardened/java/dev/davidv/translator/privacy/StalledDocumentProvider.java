@@ -20,8 +20,12 @@ public final class StalledDocumentProvider extends ContentProvider {
   @Override public int update(Uri uri, ContentValues values, String selection, String[] args) { return 0; }
   @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws java.io.FileNotFoundException {
     int caller = android.os.Binder.getCallingUid();
+    String testPackage = getContext().getPackageName();
+    String testSuffix = ".test";
+    if (!testPackage.endsWith(testSuffix)) throw new SecurityException();
+    String targetPackage = testPackage.substring(0, testPackage.length() - testSuffix.length());
     final int target;
-    try { target = getContext().getPackageManager().getApplicationInfo("org.collieglot.translator.dev", 0).uid; }
+    try { target = getContext().getPackageManager().getApplicationInfo(targetPackage, 0).uid; }
     catch (android.content.pm.PackageManager.NameNotFoundException error) { throw new SecurityException(); }
     if (caller != android.os.Process.myUid() && caller != target) throw new SecurityException();
     String role = uri.getLastPathSegment();
