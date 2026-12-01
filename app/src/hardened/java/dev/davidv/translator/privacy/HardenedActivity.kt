@@ -159,6 +159,7 @@ class HardenedActivity : ComponentActivity() {
   private lateinit var translate: Button
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    setTheme(R.style.Theme_Collieglot)
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     super.onCreate(null)
     session = ViewModelProvider(this)[SensitiveSession::class.java]

@@ -1,5 +1,9 @@
 # Collieglot
 
+<p align="center">
+  <img src="fastlane/metadata/android/en-US/images/icon.png" alt="Collieglot icon" width="240">
+</p>
+
 Collieglot is a fork of [Offline Translator](https://github.com/DavidVentura/offline-translator) for on-device text translation on Android. The hardened build translates Spanish to English using approved model files you import separately. See [Collieglot releases](https://github.com/0cwa/collieglot/releases) for builds and supported configurations.
 
 ## Upstream Offline Translator
