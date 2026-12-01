@@ -218,6 +218,8 @@ val abiToCargoTarget =
   )
 
 val cargoProfileArgs = listOf("--release")
+val bindingsFeatureArgs =
+  if (hardenedProfile) listOf("--no-default-features", "--features", "default-runtime") else emptyList()
 data class CargoTools(val rustc: Provider<String>, val cargo: Provider<String>, val ndk: Provider<String>)
 
 fun cargoTools(root: File) = CargoTools(
@@ -350,6 +352,7 @@ val abiToBindingsTask =
       inputs.property("androidNdkRoot", ndk)
       inputs.property("cargoEncodedRustflags", cargoEncodedRustflags(abi))
       inputs.property("cargoProfile", "release")
+      inputs.property("cargoFeatureArgs", bindingsFeatureArgs)
       outputs.file(File(jniLibAbiDir(abi), "libbindings.so"))
       outputs.file(File(jniLibAbiDir(abi), "libc++_shared.so"))
 
@@ -380,6 +383,7 @@ val abiToBindingsTask =
             "--target",
             cargoTarget,
             *cargoProfileArgs.toTypedArray(),
+            *bindingsFeatureArgs.toTypedArray(),
             "--platform",
             bindingsAndroidApi.toString(),
             "--link-libcxx-shared",
