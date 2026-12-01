@@ -1,0 +1,4 @@
+Collieglot 0.1.1
+
+- Updated launcher and startup icons, including themed icon support on compatible launchers.
+- Continue translating Spanish text into English with the approved model files imported on your device.
