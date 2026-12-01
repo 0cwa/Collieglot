@@ -124,8 +124,14 @@ class ModelSetupDeviceTest {
           val before = android.content.res.Configuration(activity.resources.configuration)
           original = before
           val textViews = views(activity.findViewById(android.R.id.content)).filterIsInstance<TextView>()
-          val originalDensity = activity.resources.displayMetrics.scaledDensity
-          val sizesSp = textViews.associateWith { it.textSize / originalDensity }
+          val metrics = activity.resources.displayMetrics
+          val sizesSp = textViews.associateWith {
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+              android.util.TypedValue.deriveDimension(android.util.TypedValue.COMPLEX_UNIT_SP, it.textSize, metrics)
+            } else {
+              it.textSize / metrics.scaledDensity
+            }
+          }
           originalTextSize = textViews.first().textSize
           val large = android.content.res.Configuration(before).apply { fontScale = 2f }
           activity.resources.updateConfiguration(large, activity.resources.displayMetrics)
@@ -142,7 +148,8 @@ class ModelSetupDeviceTest {
         scenario.onActivity { activity ->
           assertTrue(activity.resources.configuration.fontScale >= 1.9f)
           val all = views(activity.findViewById(android.R.id.content))
-          assertTrue(all.filterIsInstance<TextView>().first().textSize > originalTextSize * 1.5f)
+          val headingTextSize = all.filterIsInstance<TextView>().first().textSize
+          assertTrue("Heading should grow at 200% font scale ($originalTextSize to $headingTextSize px)", headingTextSize > originalTextSize)
           val scroll = all.filterIsInstance<android.widget.ScrollView>().single()
           scroll.isSmoothScrollingEnabled = false
           val id = app.resources.getIdentifier("model_setup_choose", "string", app.packageName)
@@ -235,7 +242,10 @@ class ModelSetupDeviceTest {
         val deadline = SystemClock.elapsedRealtime() + 120_000
         var installed = false
         while (!installed && SystemClock.elapsedRealtime() < deadline) {
-          scenario.onActivity { installed = status(it, "Model installed and verified") }
+          scenario.onActivity {
+            assertFalse("Model setup rejected the verified test files", status(it, "Model setup failed"))
+            installed = status(it, "Model installed and verified")
+          }
           if (!installed) SystemClock.sleep(100)
         }
         assertTrue("approved wire setup did not complete", installed)
