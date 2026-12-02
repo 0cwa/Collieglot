@@ -6,6 +6,15 @@
 
 Collieglot is a fork of [Offline Translator](https://github.com/DavidVentura/offline-translator) for on-device text translation on Android. The hardened build translates Spanish to English using approved model files you import separately. See [Collieglot releases](https://github.com/0cwa/collieglot/releases) for builds and supported configurations.
 
+## Get Collieglot
+
+<p align="center">
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.collieglot.translator%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2F0cwa%2FCollieglot%22%2C%22author%22%3A%220cwa%22%2C%22name%22%3A%22Collieglot%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Afalse%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5ECollieglot-v.%2A-arm64-v8a%5C%5C%5C%5C.apk%24%5C%22%7D%22%7D"><img src="docs/assets/badge_obtainium.png" alt="Get Collieglot with Obtainium" height="80"></a>
+  <a href="https://repo.collie.im/" title="Collieglot on the Collie F-Droid repository"><img src="docs/assets/badge_fdroid.svg" alt="Get Collieglot from the Collie F-Droid repository" height="80"></a>
+</p>
+
+Join the [Collieglot Matrix room](https://link.sable.moe/#/!WOjUHnJZbG2i9rCnA6yI41VyBa8P3Gq6DA56Jo-pgHg?via=worldethicaldataforum.org&via=matrix.org&via=worldethicaldata.org).
+
 ## Upstream Offline Translator
 
 [![Translation status](https://hosted.weblate.org/widget/offline-translator/offline-translator/language-badge.svg?threshold=0)](https://hosted.weblate.org/engage/offline-translator/)
@@ -13,9 +22,6 @@ Collieglot is a fork of [Offline Translator](https://github.com/DavidVentura/off
 An Android translator app that performs text, PDF/ODT documents and image translation completely offline using on-device models.
 
 Supports automatic language detection and transliteration for non-latin scripts. There's also a built-in word dictionary.
-
-[<img src="https://f-droid.org/badge/get-it-on.png" alt="Get it on F-Droid"
-    height="80">](https://f-droid.org/packages/dev.davidv.translator)
 
 This project is hosted on [GitHub](https://github.com/DavidVentura/offline-translator) and mirrored to [Codeberg](https://codeberg.org/davidv/offline-translator).
 
