@@ -1,1 +1,1 @@
-On-device translation of text, images and pdf/odt files, with TTS
+Translate selected Spanish text into English on your device.
