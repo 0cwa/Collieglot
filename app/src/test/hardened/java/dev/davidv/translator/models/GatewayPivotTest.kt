@@ -90,6 +90,26 @@ class GatewayPivotTest {
         }
     }
 
+    @Test fun fullCatalogOffersEveryReadyDirectAndViaEnglishChoice() {
+        val installed = ModelPolicy.parseBundled(File("app/src/hardened/assets/model-policy.json").readText())
+            .approvedPacks()
+        val choices = installed.map(ModelPack::source).distinct().flatMap { directionsFrom(it, installed) }
+        assertEquals(121, choices.count { it.second == null })
+        assertEquals(3600, choices.count { it.second != null })
+        assertEquals(choices.size, choices.map { it.source to it.target }.toSet().size)
+        assertTrue(choices.all { it.source != it.target && it.isInstalled(installed) })
+    }
+
+    @Test fun pickerDropsPivotWhenEitherDirectionIsRemoved() {
+        val catalog = ModelPolicy.parseBundled(File("app/src/hardened/assets/model-policy.json").readText())
+        val first = catalog.resolve("mozilla-base-memory-es-en")
+        val second = catalog.resolve("catalog-en-de")
+        val pivot = TranslationDirection(first, second)
+        assertTrue(pivot in directionsFrom("es", listOf(first, second)))
+        assertEquals(listOf(TranslationDirection(first)), directionsFrom("es", listOf(first)))
+        assertTrue(directionsFrom("es", listOf(second)).isEmpty())
+    }
+
     private fun withModels(
         onOpen: () -> Unit = {},
         onCancel: () -> Unit = {},
