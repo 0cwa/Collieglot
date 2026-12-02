@@ -137,9 +137,10 @@ internal class HttpsModelSource(private val cancelled: () -> Boolean = { false }
     private val ssl = SSLContext.getInstance("TLS").apply { init(null, null, null) }.socketFactory
     override fun open(asset: ModelAsset, deadlineNanos: Long): InputStream {
         var uri = URI(asset.url)
+        val origin = uri.rawAuthority
         repeat(4) { redirect ->
             if (cancelled()) throw CancellationException("model download cancelled")
-            validateRedirect(uri)
+            if (uri.rawAuthority != origin || !approvedModelOrigin(uri)) throw IOException("unapproved download origin")
             val remaining = remainingMillis(deadlineNanos)
             val connection = connect(uri)
             try {
@@ -151,6 +152,7 @@ internal class HttpsModelSource(private val cancelled: () -> Boolean = { false }
                 val code = connection.responseCode
                 remainingMillis(deadlineNanos)
                 if (code in 300..399) {
+                    if (origin != "storage.googleapis.com") throw IOException("unexpected model mirror redirect")
                     if (redirect == 3) throw IOException("too many redirects")
                     val location = connection.getHeaderField("Location") ?: throw IOException("missing redirect")
                     val target = try { URI(location) } catch (error: java.net.URISyntaxException) { throw IOException("invalid redirect", error) }
@@ -196,11 +198,4 @@ private fun remainingMillis(deadline: Long): Int {
     if (remaining <= 0) throw IOException("model download deadline exceeded")
     return minOf(remaining, Int.MAX_VALUE.toLong()).toInt()
 }
-private fun validateRedirect(uri: URI) {
-    if (uri.scheme != "https" || uri.rawAuthority != "storage.googleapis.com" || uri.rawFragment != null ||
-        !(uri.rawPath ?: "").startsWith("/moz-fx-translations-data--303e-prod-translations-data/models/") ||
-        uri.normalize() != uri || !(uri.rawPath ?: "").matches(Regex("/[A-Za-z0-9._/-]+")) ||
-        (uri.rawPath ?: "").substring(1).split('/').any { it.isEmpty() || it == "." || it == ".." }) throw IOException("unapproved redirect")
-}
-
 private fun checkedAdd(a: Long, b: Long): Long { if (a > Long.MAX_VALUE - b) throw IOException("storage budget overflow"); return a + b }

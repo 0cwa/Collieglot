@@ -2,11 +2,14 @@
   <string name="collieglot_name" translatable="false">Collieglot</string>
   <string name="hardened_app_name" translatable="false">Collieglot Dev</string>
   <string name="hardened_translate">Translate</string>
-  <string name="hardened_direction">Spanish to English</string>
+  <string name="hardened_direction">%1$s to %2$s</string>
+  <string name="hardened_change_direction">Change direction (%1$s)</string>
+  <string name="hardened_choose_direction">Installed translation directions</string>
   <string name="hardened_preview">Review the selected text, then choose Translate.</string>
   <string name="hardened_empty">No text selected.</string>
   <string name="hardened_translating">Translating…</string>
-  <string name="hardened_missing_model">Spanish to English model is not installed. Choose Set up model to install it.</string>
+  <string name="hardened_loading_models">Checking installed models…</string>
+  <string name="hardened_missing_model">No model is installed for this translation. Choose Set up model to add one.</string>
   <string name="hardened_unsupported">This language is not supported by the installed model.</string>
   <string name="hardened_timeout">Translation timed out. Try again.</string>
   <string name="hardened_failed">Translation is unavailable. Try again.</string>
@@ -14,11 +17,41 @@
   <item name="hardened_output" type="id" />
   <item name="hardened_status" type="id" />
   <item name="hardened_translate" type="id" />
+  <item name="hardened_model_direction" type="id" />
   <string name="model_setup_open">Set up model</string>
-  <string name="model_setup_title">Spanish to English model setup</string>
-  <string name="model_setup_explanation">Select the three approved Mozilla gzip files: model.esen.intgemm.alphas.bin.gz, lex.50.50.esen.s2t.bin.gz, and vocab.esen.spm.gz. Files are verified on this device before installation. No download is started.</string>
+  <string name="model_setup_title">Model setup</string>
+  <string name="model_setup_explanation_dynamic">Download the %1$s model or import its files in this order: %2$s. Collieglot verifies the files on your device before installing them.</string>
+  <string name="model_setup_explanation">For %1$s, choose %2$s, %3$s, and %4$s in that order. Files are verified on this device before installation.</string>
+  <string name="model_setup_select_pack">Choose a model</string>
+  <string name="model_setup_search">Search languages</string>
+  <string name="model_setup_installed_direction">%1$s (installed)</string>
+  <string name="model_setup_no_packs">No model files are supported by this build.</string>
+  <string name="model_setup_remove">Remove installed model</string>
+  <string name="model_setup_confirm_remove">Remove the installed %1$s model?</string>
+  <string name="model_setup_remove_confirmed">Remove</string>
   <string name="model_setup_choose">Choose file</string>
+  <string name="model_setup_choose_named_file">Choose %1$s.</string>
+  <string name="model_setup_download">Download model</string>
+  <string name="model_setup_download_size">Download model (%1$s)</string>
+  <string name="model_setup_removed">Model removed. You can download or import it again.</string>
+  <string name="model_setup_replace">Replace model files</string>
+  <string name="model_setup_downloading">Downloading and verifying the model…</string>
+  <string name="model_setup_installed">Model installed and verified. Return to translation.</string>
+  <string name="model_setup_retry">Model setup failed or was cancelled. Try again.</string>
+  <string name="model_setup_busy">Another setup is in progress.</string>
   <string name="model_setup_cancel">Cancel</string>
   <string name="hardened_selected_text">Selected text</string>
   <string name="hardened_result">Translation</string>
+  <string name="provider_access_open">Translation app access</string>
+  <string name="provider_access_title">External translation access</string>
+  <string name="provider_unconfigured">External translation is disabled in this build because no approved client signer is configured.</string>
+  <string name="provider_access_granted">%1$s can use installed translation models.</string>
+  <string name="provider_access_not_granted">%1$s has not been granted access.</string>
+  <string name="provider_revoke">Revoke access</string>
+  <string name="provider_grant">Allow access</string>
+  <string name="provider_setup">Set up requested translation direction</string>
+  <string name="provider_cancel">Cancel</string>
+  <string name="provider_granted">%1$s has access to installed translation models.</string>
+  <string name="provider_request">Allow %1$s to translate text with installed models? Only installed, verified directions are available.</string>
+  <string name="provider_grant_first">Grant access before setting up a translation direction.</string>
 </resources>

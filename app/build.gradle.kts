@@ -15,6 +15,12 @@ val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86" to 3, "x86_64" 
 val defaultDevAbis = listOf("arm64-v8a", "x86_64")
 val hardenedProfile = providers.gradleProperty("hardenedProfile").map { it == "true" }.getOrElse(false)
 val collieglotProduction = providers.gradleProperty("collieglotProduction").map { it == "true" }.getOrElse(false)
+// Production pairs with the public TrailBlazer APK. Development requires an explicit signer.
+val trailBlazerReleaseSigner = "a515c03498bce8852b835544910b09ccc11a3abbed23e826e9c62c002680fe98"
+val translationClientSigner =
+  if (collieglotProduction) trailBlazerReleaseSigner
+  else providers.gradleProperty("collieglotTranslationClientSignerSha256").getOrElse("")
+fun buildConfigString(value: String) = "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 if (collieglotProduction && !hardenedProfile) {
   throw GradleException("Collieglot production builds require -PhardenedProfile=true")
 }
@@ -49,9 +55,13 @@ android {
     applicationId = if (collieglotProduction) "org.collieglot.translator" else "dev.davidv.translator"
     minSdk = 23
     targetSdk = 36
-    versionCode = if (collieglotProduction) 2 else 32
-    versionName = if (collieglotProduction) "0.1.1" else "0.8.7"
+    versionCode = if (collieglotProduction) 3 else 32
+    versionName = if (collieglotProduction) "0.2.0" else "0.8.7"
     manifestPlaceholders["collieglotAppLabel"] = if (collieglotProduction) "@string/collieglot_name" else "@string/hardened_app_name"
+    buildConfigField("String", "TRANSLATION_CLIENT_PACKAGE", buildConfigString("im.collie.app.trailblazer"))
+    buildConfigField("String", "TRANSLATION_CLIENT_SIGNER_SHA256", buildConfigString(translationClientSigner))
+    buildConfigField("String", "TRAILBLAZER_RELEASE_SIGNER_SHA256", buildConfigString(trailBlazerReleaseSigner))
+    buildConfigField("boolean", "COLLIEGLOT_PRODUCTION", collieglotProduction.toString())
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     if (hardenedProfile) testProguardFiles("proguard-hardened-instrumentation.pro")
@@ -111,6 +121,11 @@ android {
         matchingFallbacks += listOf("release")
         proguardFiles("proguard-hardened-test.pro")
       }
+    }
+  }
+  if (hardenedProfile && translationClientSigner.matches(Regex("[A-Fa-f0-9]{64}"))) {
+    buildTypes.forEach { buildType ->
+      sourceSets.getByName(buildType.name).manifest.srcFile("src/translationProvider/AndroidManifest.xml")
     }
   }
   if (hardenedProfile) testBuildType = "releaseLike"

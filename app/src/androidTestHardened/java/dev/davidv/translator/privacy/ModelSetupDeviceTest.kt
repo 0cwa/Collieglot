@@ -28,7 +28,10 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ModelSetupDeviceTest {
   private val app: Context = ApplicationProvider.getApplicationContext()
+  private val pack = "mozilla-base-memory-es-en"
   private val instrumentation = InstrumentationRegistry.getInstrumentation()
+  private fun setupIntent() = Intent(app, ModelSetupActivity::class.java)
+    .putExtra(ModelSetupActivity.EXTRA_PACK_ID, pack)
   private fun pickerFilter() = IntentFilter(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); addDataType("*/*") }
   private fun views(view: View): List<View> = listOf(view) + if (view is ViewGroup) (0 until view.childCount).flatMap { views(view.getChildAt(it)) } else emptyList()
   private fun button(activity: Activity, text: String): Button = views(activity.findViewById(android.R.id.content)).filterIsInstance<Button>().single { it.text.toString() == text }
@@ -46,17 +49,17 @@ class ModelSetupDeviceTest {
   @Test fun pickerIsExplicitAndCancellationSurvivesRecreation() {
     val monitor = instrumentation.addMonitor(pickerFilter(), Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null), true)
     try {
-      ActivityScenario.launch<ModelSetupActivity>(Intent(app, ModelSetupActivity::class.java)).use { scenario ->
+      ActivityScenario.launch<ModelSetupActivity>(setupIntent()).use { scenario ->
         scenario.onActivity { activity ->
           assertTrue(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
           assertEquals(0, monitor.hits)
           assertTrue(views(activity.findViewById(android.R.id.content)).any { it is android.widget.ScrollView })
-          assertTrue(status(activity, "Choose the model file"))
+          assertTrue(status(activity, "Choose model.esen.intgemm.alphas.bin.gz."))
           choose(activity)
         }
         await("picker was not launched") { monitor.hits == 1 }
         scenario.recreate()
-        scenario.onActivity { assertTrue(status(it, "Choose the model file")) }
+        scenario.onActivity { assertTrue(status(it, "Choose model.esen.intgemm.alphas.bin.gz.")) }
       }
     } finally { instrumentation.removeMonitor(monitor) }
   }
@@ -64,7 +67,7 @@ class ModelSetupDeviceTest {
   @Test fun systemPickerCanBeDismissedAfterRecreation() {
     val monitor = instrumentation.addMonitor(pickerFilter(), null, false)
     try {
-      ActivityScenario.launch<ModelSetupActivity>(Intent(app, ModelSetupActivity::class.java)).use { scenario ->
+      ActivityScenario.launch<ModelSetupActivity>(setupIntent()).use { scenario ->
         lateinit var owner: ModelSetupActivity
         scenario.onActivity { owner = it; choose(it) }
         await("system picker did not launch") { monitor.hits == 1 }
@@ -79,15 +82,16 @@ class ModelSetupDeviceTest {
     } finally { instrumentation.removeMonitor(monitor) }
   }
 
-  @Test fun setupIsPrivateAndProfileHasNoInternetPermission() {
+  @Test fun downloadSetupIsPrivateAndCleartextIsDisabled() {
     val info = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS)
-    assertFalse(info.requestedPermissions?.contains("android.permission.INTERNET") == true)
+    assertTrue(info.requestedPermissions?.contains("android.permission.INTERNET") == true)
+    assertFalse(android.security.NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted)
     assertFalse(app.packageManager.getActivityInfo(android.content.ComponentName(app, ModelSetupActivity::class.java), 0).exported)
   }
 
   @Test fun translationWithoutModelDoesNotOpenSetupOrPicker() {
     val models = HardenedModels(app)
-    models.remove()
+    models.remove(pack)
     val monitor = instrumentation.addMonitor(pickerFilter(), null, false)
     val setupMonitor = instrumentation.addMonitor(ModelSetupActivity::class.java.name, null, false)
     val token = PendingImport.put("Hola mundo")
@@ -110,14 +114,14 @@ class ModelSetupDeviceTest {
         assertTrue("missing-model result not shown", missing)
         assertEquals(0, monitor.hits)
         assertEquals(0, setupMonitor.hits)
-        assertNull(models.gatewaySelection())
+        assertTrue(models.installedPacks().none { it.id == pack })
       }
-    } finally { instrumentation.removeMonitor(monitor); instrumentation.removeMonitor(setupMonitor); models.remove() }
+    } finally { instrumentation.removeMonitor(monitor); instrumentation.removeMonitor(setupMonitor); models.remove(pack) }
   }
 
   @Suppress("DEPRECATION")
   @Test fun setupScrollsAtLargeFontScale() {
-    ActivityScenario.launch<ModelSetupActivity>(Intent(app, ModelSetupActivity::class.java)).use { scenario ->
+    ActivityScenario.launch<ModelSetupActivity>(setupIntent()).use { scenario ->
       var original: android.content.res.Configuration? = null
       var originalTextSize = 0f
       try {
@@ -177,13 +181,13 @@ class ModelSetupDeviceTest {
 
   @Test fun withdrawingNeverReadyProviderRemovesStagingAndCannotActivate() {
     val models = HardenedModels(app)
-    models.remove()
+    models.remove(pack)
     val uri = Uri.parse("content://org.collieglot.translator.dev.test.stalled/file")
     val result = Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     val monitor = instrumentation.addMonitor(pickerFilter(), Instrumentation.ActivityResult(Activity.RESULT_OK, result), true)
     val root = File(app.noBackupFilesDir.canonicalFile, "model-imports")
     try {
-      val scenario = ActivityScenario.launch<ModelSetupActivity>(Intent(app, ModelSetupActivity::class.java))
+      val scenario = ActivityScenario.launch<ModelSetupActivity>(setupIntent())
       try {
         repeat(3) { index ->
           scenario.onActivity { choose(it) }
@@ -206,14 +210,14 @@ class ModelSetupDeviceTest {
       } finally { scenario.close() }
       await("withdrawal retained staged path") { root.listFiles()?.none { it.name.startsWith("setup-") } != false }
       SystemClock.sleep(16_000) // Let the test-only provider close; late activation must remain impossible.
-      assertNull(models.gatewaySelection())
+      assertTrue(models.installedPacks().none { it.id == pack })
       assertTrue(root.listFiles()?.none { it.name.startsWith("setup-") } != false)
-    } finally { instrumentation.removeMonitor(monitor); models.remove() }
+    } finally { instrumentation.removeMonitor(monitor); models.remove(pack) }
   }
 
   @Test fun approvedWireFilesActivateAndRemovalIsExplicit() {
     val models = HardenedModels(app)
-    models.remove()
+    models.remove(pack)
     try {
       val hashes = mapOf(
         "model" to "54247f1e057180bca1d404dfd5c12836f65bc96cef7af98e59e55acb8bd093b1",
@@ -228,7 +232,7 @@ class ModelSetupDeviceTest {
         }
         assertEquals("wire fixture $role", expected, digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) })
       }
-      ActivityScenario.launch<ModelSetupActivity>(Intent(app, ModelSetupActivity::class.java)).use { scenario ->
+      ActivityScenario.launch<ModelSetupActivity>(setupIntent()).use { scenario ->
         listOf("model", "shortlist", "vocabulary").forEach { role ->
           val uri = Uri.parse("content://org.collieglot.translator.dev.test.stalled/$role")
                 val result = Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -249,17 +253,22 @@ class ModelSetupDeviceTest {
           if (!installed) SystemClock.sleep(100)
         }
         assertTrue("approved wire setup did not complete", installed)
-        assertNotNull(models.gatewaySelection())
+        assertTrue(models.installedPacks().any { it.id == pack })
+        await("installed model actions are visible") {
+          var visible = false
+          scenario.onActivity { visible = button(it, "Remove installed model").visibility == View.VISIBLE }
+          visible
+        }
         scenario.onActivity { button(it, "Remove installed model").performClick() }
         val dialog = androidx.test.uiautomator.UiDevice.getInstance(instrumentation)
         val confirm = dialog.wait(androidx.test.uiautomator.Until.findObject(
           androidx.test.uiautomator.By.text(java.util.regex.Pattern.compile("(?i)remove"))), 5_000)
         assertNotNull("removal confirmation missing", confirm)
         confirm!!.click()
-        await("model was not removed") { models.gatewaySelection() == null }
+        await("model was not removed") { models.installedPacks().none { it.id == pack } }
       }
     } finally {
-      models.remove()
+      models.remove(pack)
     }
   }
 }

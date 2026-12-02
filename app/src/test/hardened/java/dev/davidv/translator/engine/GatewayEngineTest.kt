@@ -1,6 +1,5 @@
 package dev.davidv.translator.engine
 
-import dev.davidv.translator.gateway.VerifiedLanguageSnapshot
 import dev.davidv.translator.models.ModelGenerationStore
 import dev.davidv.translator.scheduler.EngineCancellation
 import org.junit.Assert.*
@@ -21,11 +20,8 @@ class GatewayEngineTest {
                             override fun destroy() {}
                         } })
                     },
-                    detect = { "es" },
                 )
-                val constructor = Class.forName("dev.davidv.translator.engine.ApprovedSnapshot")
-                    .getDeclaredConstructor(ModelGenerationStore.Selection::class.java).apply { isAccessible = true }
-                val snapshot = constructor.newInstance(ModelGenerationStore.Selection("pack", "generation", "digest")) as VerifiedLanguageSnapshot
+                val snapshot = ApprovedSnapshot(ModelGenerationStore.Selection("pack", "generation", "digest"), first.pack)
                 assertEquals(EngineFailure.LOAD, (runCatching { adapter.translate("one", "es", "en", snapshot, EngineCancellation()) }.exceptionOrNull() as EngineException).failure)
                 assertFalse(adapter.isPoisoned())
                 assertEquals("two", adapter.translate("two", "es", "en", snapshot, EngineCancellation()))

@@ -12,6 +12,13 @@ import java.util.concurrent.ConcurrentHashMap
 internal object ModelGenerationStore {
     @ConsistentCopyVisibility
     internal data class Selection internal constructor(val packId: String, val generation: String, val policyDigest: String)
+
+    /** Unrelated catalog entries must not invalidate an installed pack. */
+    internal fun packStamp(pack: ModelPack): String = hex(MessageDigest.getInstance("SHA-256")
+        .digest("${pack.source}\n${pack.target}\n${generationId(pack)}".toByteArray(Charsets.UTF_8)))
+
+    internal fun matchesPack(selection: Selection, pack: ModelPack): Boolean =
+        selection.packId == pack.id && selection.generation.startsWith(generationId(pack) + "-")
     private val published = ConcurrentHashMap<String, Selection>()
     private val leases = mutableMapOf<String, Int>()
     private val initialized = mutableSetOf<String>()
@@ -29,6 +36,25 @@ internal object ModelGenerationStore {
     }
     /** Lock-free selection only; it does not attest that model bytes are valid. */
     fun selection(root: File): Selection? = published[root.absolutePath]
+
+    /** Use the previously verified installation only while its active record and files are present. */
+    fun hasReadableGeneration(root: File, selected: Selection, pack: ModelPack): Boolean = try {
+        val record = readRecord(root)?.first
+        if (record == listOf(selected.packId, selected.generation, selected.policyDigest)) {
+            val directory = File(root, selected.generation)
+            requireGenerationDirectory(directory, pack)
+            pack.assets.forEach { requireGenerationFile(File(directory, it.role), it) }
+            true
+        } else false
+    } catch (_: IOException) {
+        false
+    }
+
+    /** A failed request must not withdraw a replacement published after it was admitted. */
+    fun forgetUnavailableSelection(root: File, selected: Selection) {
+        published.remove(root.absolutePath, selected)
+    }
+
     private fun publishSelection(root: File, record: List<String>?) {
         if (record == null) published.remove(root.absolutePath)
         else published[root.absolutePath] = Selection(record[0], record[1], record[2])
@@ -222,13 +248,23 @@ internal object ModelGenerationStore {
     private fun checkCancelled(cancelled: () -> Boolean) {
         if (Thread.currentThread().isInterrupted || cancelled()) throw CancellationException("model activation cancelled")
     }
-    private fun verify(directory: File, pack: ModelPack, cancelled: () -> Boolean = { false }) {
+    private fun requireGenerationDirectory(directory: File, pack: ModelPack) {
         requirePlainDirectory(directory)
-        if (!directory.isDirectory || directory.list()?.toSet() != pack.assets.map { it.role }.toSet()) throw IOException("incomplete generation")
+        if (directory.list()?.toSet() != pack.assets.map { it.role }.toSet()) throw IOException("incomplete generation")
+    }
+
+    private fun requireGenerationFile(file: File, asset: ModelAsset) {
+        if (file.absoluteFile != file.canonicalFile || !file.isFile || !file.canRead() || file.length() != asset.installed.length) {
+            throw IOException("invalid generation file")
+        }
+    }
+
+    private fun verify(directory: File, pack: ModelPack, cancelled: () -> Boolean = { false }) {
+        requireGenerationDirectory(directory, pack)
         for (asset in pack.assets) {
             checkCancelled(cancelled)
             val file = File(directory, asset.role)
-            if (file.absoluteFile != file.canonicalFile || !file.isFile || file.length() != asset.installed.length) throw IOException("invalid generation length")
+            requireGenerationFile(file, asset)
             val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input ->
                 val buffer = ByteArray(65536)

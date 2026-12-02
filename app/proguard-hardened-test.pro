@@ -17,7 +17,7 @@
     *** copyLegacy(...);
     *** activate(...);
     *** gatewaySelection*(...);
-    void remove();
+    void remove(java.lang.String);
 }
 -keep class dev.davidv.translator.models.ModelGenerationStore$Selection { *; }
 -keep class dev.davidv.translator.models.QuarantinedPack

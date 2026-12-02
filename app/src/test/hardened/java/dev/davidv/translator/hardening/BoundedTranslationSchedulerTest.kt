@@ -136,6 +136,38 @@ class BoundedTranslationSchedulerTest {
             ): String = block(text, cancellation)
         }
 
+    @Test fun ipcActiveCancellationDeliversExactlyOnceAfterTheWorkerDrains() {
+        val started = CountDownLatch(1)
+        val cancellationRequested = CountDownLatch(1)
+        val releaseWorker = CountDownLatch(1)
+        val delivered = CountDownLatch(1)
+        val outcomes = java.util.concurrent.ConcurrentLinkedQueue<Outcome>()
+        val scheduler = BoundedTranslationScheduler(cooperative { text, cancellation ->
+            cancellation.onCancel { cancellationRequested.countDown() }
+            started.countDown()
+            check(releaseWorker.await(3, TimeUnit.SECONDS))
+            text
+        })
+        try {
+            val session = (scheduler.openSession(waitForActiveCancellationDrain = true) as SessionOpening.Opened).session
+            val request = accepted(scheduler.submit(session, "synthetic input", null, "en", snapshot) {
+                outcomes.add(it)
+                delivered.countDown()
+            })
+            assertTrue(started.await(2, TimeUnit.SECONDS))
+            scheduler.cancel(session, request)
+            scheduler.cancel(session, request)
+            assertTrue(cancellationRequested.await(2, TimeUnit.SECONDS))
+            assertFalse(delivered.await(200, TimeUnit.MILLISECONDS))
+            releaseWorker.countDown()
+            assertTrue(delivered.await(2, TimeUnit.SECONDS))
+            assertEquals(listOf(Outcome.Failure(TranslationError.CANCELLED)), outcomes.toList())
+        } finally {
+            releaseWorker.countDown()
+            scheduler.close()
+        }
+    }
+
     @Test fun cancellationBeforeHookRegistrationIsDeliveredOnlyToTheOriginalRequest() {
         val entered = CountDownLatch(1)
         val register = CountDownLatch(1)

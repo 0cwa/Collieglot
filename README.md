@@ -4,7 +4,9 @@
   <img src="fastlane/metadata/android/en-US/images/icon.png" alt="Collieglot icon" width="240">
 </p>
 
-Collieglot is a fork of [Offline Translator](https://github.com/DavidVentura/offline-translator) for on-device text translation on Android. The hardened build translates Spanish to English using approved model files you import separately. See [Collieglot releases](https://github.com/0cwa/collieglot/releases) for builds and supported configurations.
+Collieglot is a fork of [Offline Translator](https://github.com/DavidVentura/offline-translator) for on-device text translation on Android. Open **Set up model** to search and download any of Offline Translator’s 121 direct translation directions. The APK contains no model files. Once a model is installed, you can use it offline in Collieglot and in compatible versions of Collie TrailBlazer after granting access.
+
+See [model setup](docs/models/POLICY.md) for manual imports and [Collieglot releases](https://github.com/0cwa/Collieglot/releases) for release-specific capabilities.
 
 ## Get Collieglot
 
@@ -32,7 +34,7 @@ This project is hosted on [GitHub](https://github.com/DavidVentura/offline-trans
 
 Language packs contain the full translation models, translation happens _on your device_, no requests are sent to external servers.
 
-## Screenshots
+## Upstream Offline Translator screenshots
 
 [<img src="https://raw.githubusercontent.com/DavidVentura/offline-translator/master/fastlane/metadata/android/en-US/images/phoneScreenshots/03_transliteration.png" width="200px">](https://raw.githubusercontent.com/DavidVentura/offline-translator/master/fastlane/metadata/android/en-US/images/phoneScreenshots/03_transliteration.png)
 [<img src="https://raw.githubusercontent.com/DavidVentura/offline-translator/master/fastlane/metadata/android/en-US/images/phoneScreenshots/02_image_translation.png" width="200px">](https://raw.githubusercontent.com/DavidVentura/offline-translator/master/fastlane/metadata/android/en-US/images/phoneScreenshots/02_image_translation.png)
@@ -41,7 +43,7 @@ Language packs contain the full translation models, translation happens _on your
 
 https://github.com/user-attachments/assets/bf774a4f-3d58-49b7-b4e2-cb30eb395b39
 
-## Supported languages
+## Upstream Offline Translator languages
 
 - Afrikaans
 - Albanian

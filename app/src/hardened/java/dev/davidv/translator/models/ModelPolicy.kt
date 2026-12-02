@@ -1,6 +1,7 @@
 package dev.davidv.translator.models
 
 import java.net.URI
+import java.util.Locale
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
@@ -50,6 +51,7 @@ internal data class ModelAsset(val id: String, val role: String, val encoding: S
 internal data class ModelPack(val id: String, val source: String, val target: String, val engine: String, val assets: List<ModelAsset>)
 internal class ModelPolicy private constructor(private val packs: Map<String, ModelPack>) {
     fun resolve(id: String): ModelPack = packs[id] ?: throw IllegalArgumentException("unapproved pack")
+    fun approvedPacks(): List<ModelPack> = packs.values.toList()
 
     companion object {
         /* Caller must supply only the APK-bundled asset; never use downloaded policy data. */
@@ -62,13 +64,13 @@ internal class ModelPolicy private constructor(private val packs: Map<String, Mo
             val digestLengths = mutableMapOf<String, Long>()
             val decoded = mutableMapOf<Pair<ModelCommitment, String>, ModelCommitment>()
             val packs = root.objects("packs").map { pack ->
-                val id = pack.id("id"); val source = pack.id("source"); val target = pack.id("target")
+                val id = pack.id("id"); val source = pack.language("source"); val target = pack.language("target")
                 require(packIds.add(id) && source != target && directions.add(source to target))
                 require(pack.string("engine") == "slimt-intgemm-alpha-v1")
                 val roles = mutableSetOf<String>()
                 val assets = pack.objects("assets").map { asset ->
                     val assetId = asset.id("id"); val role = asset.string("role")
-                    require(assetIds.add(assetId) && role in setOf("model", "shortlist", "vocabulary") && roles.add(role))
+                    require(assetIds.add(assetId) && role in setOf("model", "shortlist", "vocabulary", "source-vocabulary", "target-vocabulary") && roles.add(role))
                     val encoding = asset.string("encoding"); require(encoding in setOf("gzip", "raw"))
                     val wire = asset.objectValue("wire").commitment(); val installed = asset.objectValue("installed").commitment()
                     require(encoding != "raw" || wire == installed)
@@ -81,15 +83,26 @@ internal class ModelPolicy private constructor(private val packs: Map<String, Mo
                     val previousOutput = decoded[wire to encoding]
                     require(previousOutput == null || previousOutput == installed)
                     decoded[wire to encoding] = installed
-                    val url = asset.string("url"); validateUrl(url)
+                    val url = asset.string("url")
+                    val uri = URI(url)
+                    require(uri.toASCIIString() == url && approvedModelOrigin(uri))
+                    val license = asset.string("license")
+                    val provenance = asset.string("provenance")
+                    if (uri.rawAuthority == "storage.googleapis.com") {
+                        require(license == "MPL-2.0" && provenance == "mozilla-archive-e7957fc")
+                        val query = uri.rawQuery ?: throw IllegalArgumentException("missing generation")
+                        require(query.matches(Regex("generation=[1-9][0-9]{0,18}")) && query.substringAfter('=').toLong() > 0)
+                    } else {
+                        require(encoding == "gzip" && license == "NOASSERTION" && provenance in mirrorProvenance)
+                    }
                     val commitment = Triple(wire, encoding, installed)
                     val prior = urls[url]
                     require(prior == null || prior == commitment)
                     urls[url] = commitment
-                    require(asset.string("license") == "MPL-2.0" && asset.string("provenance") == "mozilla-archive-e7957fc")
                     ModelAsset(assetId, role, encoding, url, wire, installed)
                 }
-                require(roles == setOf("model", "shortlist", "vocabulary"))
+                require(roles == setOf("model", "shortlist", "vocabulary") ||
+                    roles == setOf("model", "shortlist", "source-vocabulary", "target-vocabulary"))
                 ModelPack(id, source, target, pack.string("engine"), assets)
             }
             return ModelPolicy(packs.associateBy { it.id })
@@ -105,18 +118,30 @@ private fun Map<String, Any>.objectValue(key: String) = getValue(key) as Map<Str
 @Suppress("UNCHECKED_CAST")
 private fun Map<String, Any>.objects(key: String) = getValue(key) as List<Map<String, Any>>
 private fun Map<String, Any>.id(key: String) = string(key).also { require(it.length <= 80 && it.matches(Regex("[a-z0-9]+(?:-[a-z0-9]+)*"))) }
+private fun Map<String, Any>.language(key: String) = string(key).also { require(canonicalModelLanguage(it)) }
 private fun Map<String, Any>.commitment(): ModelCommitment {
     val hash = string("sha256"); val length = number("length")
     require(hash.matches(Regex("[0-9a-f]{64}")) && length <= Int.MAX_VALUE)
     return ModelCommitment(hash, length)
 }
-private fun validateUrl(url: String) {
-    val uri = URI(url)
-    require(uri.toASCIIString() == url && uri.scheme == "https" && uri.rawAuthority == "storage.googleapis.com" && uri.rawFragment == null)
-    val path = uri.rawPath ?: throw IllegalArgumentException("missing path")
-    require(path.startsWith("/moz-fx-translations-data--303e-prod-translations-data/models/") && path.matches(Regex("/[A-Za-z0-9._/-]+")))
-    require(path.substring(1).split('/').none { it.isEmpty() || it == "." || it == ".." })
-    val query = uri.rawQuery ?: throw IllegalArgumentException("missing generation")
-    require(query.matches(Regex("generation=[1-9][0-9]{0,18}")))
-    require(query.substringAfter('=').toLong() > 0)
+private val languageTag = Regex("[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?(-([a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*")
+private val obsoleteTags = setOf("iw", "in", "ji", "und")
+internal fun canonicalModelLanguage(tag: String): Boolean =
+    tag.length in 2..35 && tag.substringBefore('-') !in obsoleteTags &&
+        languageTag.matches(tag) && Locale.forLanguageTag(tag).toLanguageTag() == tag
+
+private val modelObjectPath = Regex("/[A-Za-z0-9._/-]+")
+private val mirrorModelPath = Regex("/translation/1/models/[a-z_]+-[a-z_]+/[A-Za-z0-9._/-]+\\.gz")
+private val mirrorProvenance = setOf("offline-translator-gcs-models", "offline-translator-upstream-previous",
+    "offline-translator-custom-models")
+
+internal fun approvedModelOrigin(uri: URI): Boolean {
+    val path = uri.rawPath ?: return false
+    if (uri.scheme != "https" || uri.rawFragment != null || !modelObjectPath.matches(path) ||
+        path.substring(1).split('/').any { it.isEmpty() || it == "." || it == ".." }) return false
+    return when (uri.rawAuthority) {
+        "storage.googleapis.com" -> path.startsWith("/moz-fx-translations-data--303e-prod-translations-data/models/")
+        "offline-translator.davidv.dev" -> uri.rawQuery == null && mirrorModelPath.matches(path)
+        else -> false
+    }
 }

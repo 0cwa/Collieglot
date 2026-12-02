@@ -42,6 +42,7 @@ prefix='dev.davidv.translator.privacy'
 classes="$prefix.HardenedProfileTest,$prefix.HardenedTranslationTest"
 classes+=",$prefix.ModelSetupDeviceTest#pickerIsExplicitAndCancellationSurvivesRecreation"
 classes+=",$prefix.ModelSetupDeviceTest#systemPickerCanBeDismissedAfterRecreation"
+classes+=",$prefix.ModelSetupDeviceTest#downloadSetupIsPrivateAndCleartextIsDisabled"
 classes+=",$prefix.ModelSetupDeviceTest#setupScrollsAtLargeFontScale"
 classes+=",$prefix.ModelSetupDeviceTest#approvedWireFilesActivateAndRemovalIsExplicit"
 runner='org.collieglot.translator.test/androidx.test.runner.AndroidJUnitRunner'
@@ -49,7 +50,7 @@ for night in no yes; do
   adb shell cmd uimode night "$night"
   result="$RUNNER_TEMP/collieglot-android-night-$night.log"
   if ! adb shell am instrument -w -r -e class "$classes" "$runner" | tr -d '\r' | tee "$result" ||
-    ! grep -Eq '^OK \(18 tests\)$' "$result"; then
+    ! grep -Eq '^OK \(19 tests\)$' "$result"; then
     adb logcat -b crash -d >&2
     exit 1
   fi

@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 Collieglot contributors. GPL-3.0-or-later. */
 package dev.davidv.translator.privacy
 
-import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -19,16 +18,21 @@ import androidx.core.view.ViewCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import dev.davidv.translator.R
+import dev.davidv.translator.ipc.ProviderAccessActivity
+import dev.davidv.translator.ipc.ProviderTrust
 import dev.davidv.translator.engine.TranslationGateway
 import dev.davidv.translator.gateway.TranslationError
 import dev.davidv.translator.models.HardenedModels
+import dev.davidv.translator.models.ModelPack
 import dev.davidv.translator.scheduler.Admission
 import dev.davidv.translator.scheduler.Outcome
 import dev.davidv.translator.scheduler.Request
 import dev.davidv.translator.scheduler.Session
 import dev.davidv.translator.scheduler.SessionOpening
 import dev.davidv.translator.ui.setCollieglotContent
+import dev.davidv.translator.ui.directionLabel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,6 +49,8 @@ internal class SensitiveSession : ViewModel() {
     private set
   var busy = false
     private set
+  var pack: ModelPack? = null
+    private set
   var changed: (() -> Unit)? = null
   private val handler = Handler(Looper.getMainLooper())
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -56,8 +62,18 @@ internal class SensitiveSession : ViewModel() {
   private var expiresAt = 0L
   private val expire = Runnable { clear() }
 
-  fun translate(context: Context) {
+  fun selectPack(selected: ModelPack?) {
+    if (pack == selected) return
+    cancelWork()
+    pack = selected
+    error = null
+    output = null
+    changed?.invoke()
+  }
+
+  fun translate(models: HardenedModels) {
     val text = input ?: return
+    val selected = pack ?: return
     if (busy) return
     cancelWork()
     val current = generation
@@ -67,10 +83,7 @@ internal class SensitiveSession : ViewModel() {
     changed?.invoke()
     preparation = scope.launch {
       try {
-        val engine = gateway ?: run {
-          val models = withContext(Dispatchers.IO) { HardenedModels(context.applicationContext) }
-          TranslationGateway.create(models).also { gateway = it }
-        }
+        val engine = gateway ?: TranslationGateway.create(models).also { gateway = it }
         val session = owner ?: when (val opened = engine.openSession()) {
           is SessionOpening.Opened -> opened.session.also { owner = it }
           SessionOpening.Closed -> throw IllegalStateException()
@@ -78,7 +91,7 @@ internal class SensitiveSession : ViewModel() {
         if (generation != current) return@launch
         var submitted: Request? = null
         val submittedAt = System.nanoTime() / 1_000_000
-        val admission = engine.submit(session, text, "es", "en") { outcome ->
+        val admission = engine.submit(session, text, selected) { outcome ->
           handler.post {
             val accepted = submitted
             if (generation != current || accepted == null || request !== accepted || owner !== session) return@post
@@ -157,6 +170,12 @@ class HardenedActivity : ComponentActivity() {
   private lateinit var result: TextView
   private lateinit var status: TextView
   private lateinit var translate: Button
+  private lateinit var direction: TextView
+  private lateinit var changeDirection: Button
+  private val models by lazy { HardenedModels(applicationContext) }
+  private var installedPacks = emptyList<ModelPack>()
+  private var modelRefresh: Job? = null
+  private var modelLoadFailed = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     setTheme(R.style.Theme_Collieglot)
@@ -171,7 +190,11 @@ class HardenedActivity : ComponentActivity() {
     translate = Button(this, null, 0, R.style.CollieglotPrimaryButton).apply {
       id = R.id.hardened_translate
       setText(R.string.hardened_translate)
-      setOnClickListener { session.translate(applicationContext) }
+      setOnClickListener { session.translate(models) }
+    }
+    direction = TextView(this).apply { id = R.id.hardened_model_direction }
+    changeDirection = Button(this, null, 0, R.style.CollieglotSecondaryButton).apply {
+      setOnClickListener { chooseDirection() }
     }
     val layout = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
@@ -184,12 +207,19 @@ class HardenedActivity : ComponentActivity() {
       })
       addView(TextView(context).apply { setText(R.string.hardened_selected_text); labelFor = R.id.hardened_input })
       addView(content, LinearLayout.LayoutParams(-1, -2))
-      addView(TextView(context).apply { setText(R.string.hardened_direction) })
+      addView(direction)
+      addView(changeDirection)
       addView(TextView(context).apply { setText(R.string.hardened_result); labelFor = R.id.hardened_output })
       addView(result, LinearLayout.LayoutParams(-1, -2))
       addView(status)
       addView(translate)
       addView(Button(context, null, 0, R.style.CollieglotSecondaryButton).apply { setText(R.string.model_setup_open); setOnClickListener { startActivity(Intent(this@HardenedActivity, dev.davidv.translator.ui.ModelSetupActivity::class.java)) } })
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && ProviderTrust.configured()) {
+        addView(Button(context, null, 0, R.style.CollieglotSecondaryButton).apply {
+          setText(R.string.provider_access_open)
+          setOnClickListener { startActivity(Intent(this@HardenedActivity, ProviderAccessActivity::class.java)) }
+        })
+      }
     }
     setCollieglotContent(android.widget.ScrollView(this).apply { isFillViewport = true; addView(layout) })
   }
@@ -206,7 +236,14 @@ class HardenedActivity : ComponentActivity() {
   private fun render() {
     content.text = session.input.orEmpty()
     result.text = session.output.orEmpty()
-    translate.isEnabled = session.input?.isNotEmpty() == true && !session.busy
+    val selected = session.pack?.takeIf { it in installedPacks }
+    val label = selected?.directionLabel(this)
+    direction.text = label
+    direction.visibility = if (label != null && installedPacks.size == 1) View.VISIBLE else View.GONE
+    changeDirection.visibility = if (label != null && installedPacks.size > 1) View.VISIBLE else View.GONE
+    if (label != null) changeDirection.text = getString(R.string.hardened_change_direction, label)
+    changeDirection.isEnabled = !session.busy && modelRefresh == null
+    translate.isEnabled = session.input?.isNotEmpty() == true && selected != null && !session.busy && modelRefresh == null
     status.setText(when {
       session.busy -> R.string.hardened_translating
       session.error == TranslationError.MODEL_NOT_INSTALLED -> R.string.hardened_missing_model
@@ -214,8 +251,22 @@ class HardenedActivity : ComponentActivity() {
       session.error == TranslationError.TIMEOUT -> R.string.hardened_timeout
       session.error != null -> R.string.hardened_failed
       session.input == null -> R.string.hardened_empty
+      modelLoadFailed -> R.string.hardened_failed
+      modelRefresh != null -> R.string.hardened_loading_models
+      selected == null -> R.string.hardened_missing_model
       else -> R.string.hardened_preview
     })
+  }
+
+  private fun chooseDirection() {
+    val choices = installedPacks
+    val labels = choices.map { it.directionLabel(this) }.toTypedArray()
+    android.app.AlertDialog.Builder(this)
+      .setTitle(R.string.hardened_choose_direction)
+      .setSingleChoiceItems(labels, choices.indexOfFirst { it == session.pack }) { dialog, index ->
+        session.selectPack(choices[index])
+        dialog.dismiss()
+      }.show().window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
   }
 
   private fun receive(source: Intent?) {
@@ -232,8 +283,34 @@ class HardenedActivity : ComponentActivity() {
   }
 
   override fun onStart() { super.onStart(); session.foreground() }
-  override fun onResume() { super.onResume(); session.changed = ::render; render() }
-  override fun onPause() { session.changed = null; session.pause(); content.text = ""; result.text = ""; super.onPause() }
+  override fun onResume() {
+    super.onResume()
+    session.changed = ::render
+    modelLoadFailed = false
+    modelRefresh = lifecycleScope.launch {
+      try {
+        installedPacks = withContext(Dispatchers.IO) { models.installedPacks() }
+      } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        installedPacks = emptyList()
+        modelLoadFailed = true
+      }
+      modelRefresh = null
+      session.selectPack(session.pack?.takeIf { it in installedPacks } ?: installedPacks.firstOrNull())
+      render()
+    }
+    render()
+  }
+  override fun onPause() {
+    session.changed = null
+    modelRefresh?.cancel()
+    modelRefresh = null
+    session.pause()
+    content.text = ""
+    result.text = ""
+    super.onPause()
+  }
   override fun onStop() { content.text = ""; result.text = ""; session.background(); super.onStop() }
   override fun onDestroy() { if (isFinishing) session.clear(); super.onDestroy() }
   override fun onSaveInstanceState(outState: Bundle) { outState.putBoolean("session_discarded", true) }

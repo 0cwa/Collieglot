@@ -14,42 +14,32 @@ internal const val O_CLOEXEC_COMPAT = 0x80000
 internal class HardenedModels(context: Context) {
     private val app = context.applicationContext
     private val privateRoot = app.noBackupFilesDir.canonicalFile
-    private val policyBytes: ByteArray by lazy { app.assets.open("model-policy.json").use { it.readBytes() } }
-    private val policy: ModelPolicy by lazy { ModelPolicy.parseBundled(policyBytes.toString(Charsets.UTF_8)) }
-    private val policyDigest: String by lazy {
-        java.security.MessageDigest.getInstance("SHA-256").digest(policyBytes).joinToString("") { "%02x".format(it.toInt() and 255) }
+    private val policy by lazy {
+        app.assets.open("model-policy.json").bufferedReader().use { ModelPolicy.parseBundled(it.readText()) }
     }
-    private val generations get() = java.io.File(privateRoot, "model-generations")
-    /** Call off the main thread before publishing a gateway to callers. */
-    internal fun initializeGateway() {
-        val pack = policy.resolve(GATEWAY_PACK)
-        check(pack.source == "es" && pack.target == "en" && pack.engine == GATEWAY_ENGINE)
-        policyDigest // Resolve bundled policy identity before nonblocking submission.
-        ModelGenerationStore.startup(generations)
+    private val installed by lazy { InstalledModelPacks(privateRoot, policy) }
+
+    fun approvedPacks(): List<ModelPack> = policy.approvedPacks()
+    fun installedPacks(): List<ModelPack> {
+        installed.initialize()
+        return installed.installed()
     }
 
-    internal fun gatewaySelection(): ModelGenerationStore.Selection? =
-        ModelGenerationStore.selection(generations)?.takeIf { it.packId == GATEWAY_PACK && it.policyDigest == policyDigest }
+    internal fun gatewaySelection(pack: ModelPack): ModelGenerationStore.Selection? =
+        if (policy.resolve(pack.id) == pack) installed.selection(pack) else null
 
     internal fun gatewayLease(selection: ModelGenerationStore.Selection, cancelled: () -> Boolean): ModelGenerationStore.Lease? =
-        ModelGenerationStore.leaseExpected(generations, GATEWAY_PACK, policy, policyDigest, GATEWAY_ENGINE, selection, cancelled)
+        installed.lease(selection, cancelled)
 
     fun activate(stage: QuarantinedPack, engine: String, commit: ((() -> Unit) -> Unit) = { it() },
         cancelled: () -> Boolean = { false }) =
-        ModelGenerationStore.activate(generations, stage, policy, policyDigest, engine, commit, cancelled)
-    fun lease(packId: String, engine: String): ModelGenerationStore.Lease? = ModelGenerationStore.lease(generations, packId, policy, policyDigest, engine)
-    fun rollback(packId: String, engine: String): Boolean = ModelGenerationStore.rollback(generations, packId, policy, policyDigest, engine)
-    fun remove() = ModelGenerationStore.remove(generations)
-    fun collect() = ModelGenerationStore.collect(generations)
-    fun takeCleanupError(): java.io.IOException? = ModelGenerationStore.takeCleanupError(generations)
+        installed.activate(stage, engine, commit, cancelled)
+    fun remove(packId: String) = installed.remove(policy.resolve(packId))
     companion object {
-        internal const val GATEWAY_PACK = "mozilla-base-memory-es-en"
-        internal const val GATEWAY_ENGINE = "slimt-intgemm-alpha-v1"
         private val gate = AcquisitionGate()
     }
 
     private fun acquire(packId: String, source: ((() -> Boolean) -> ModelSource), representation: ModelRepresentation, cancelled: () -> Boolean): QuarantinedPack {
-        ModelGenerationStore.startup(generations)
         val pack = policy.resolve(packId)
         val timeout = pack.assets.fold(0L) { total, asset -> total + deadlineMillis(asset.wire.length) }
         return gate.run(timeout, cancelled) { stopped ->

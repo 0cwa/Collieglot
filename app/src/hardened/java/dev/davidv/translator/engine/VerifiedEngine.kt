@@ -100,7 +100,10 @@ internal class VerifiedEngine private constructor(
         fun load(lease: ModelGenerationStore.Lease, loader: VerifiedNativeLoader): VerifiedEngine {
             try {
                 val roles = lease.pack.assets.map { it.role }
-                if (lease.pack.engine != "slimt-intgemm-alpha-v1" || roles.size != 3 || roles.toSet() != setOf("model", "vocabulary", "shortlist")) {
+                val roleSet = roles.toSet()
+                val supportedRoles = roleSet == setOf("model", "vocabulary", "shortlist") ||
+                    roleSet == setOf("model", "source-vocabulary", "target-vocabulary", "shortlist")
+                if (lease.pack.engine != "slimt-intgemm-alpha-v1" || roles.size != roleSet.size || !supportedRoles) {
                     lease.close()
                     throw EngineException(EngineFailure.LOAD)
                 }
