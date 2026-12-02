@@ -1,0 +1,24 @@
+name: Verify Collieglot model inventory
+
+on:
+  push:
+    branches: [collieglot-model-inventory-ingestion]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 tooling/models/ingest_translation_catalog.py --output verified-model-inventory
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-model-inventory
+          path: verified-model-inventory/*.json
+          if-no-files-found: error
+          retention-days: 7
