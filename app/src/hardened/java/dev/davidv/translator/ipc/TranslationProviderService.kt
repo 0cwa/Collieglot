@@ -12,6 +12,7 @@ import dev.davidv.translator.engine.TranslationGateway
 import dev.davidv.translator.gateway.TranslationError
 import dev.davidv.translator.models.HardenedModels
 import dev.davidv.translator.models.ModelPack
+import dev.davidv.translator.models.canonicalModelLanguage
 import dev.davidv.translator.scheduler.Admission
 import dev.davidv.translator.scheduler.Outcome
 import dev.davidv.translator.scheduler.Request
@@ -34,7 +35,6 @@ import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
 import java.util.ArrayDeque
 import java.util.LinkedHashMap
-import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -416,9 +416,13 @@ class TranslationProviderService : Service() {
         private const val TOKEN_RETENTION_MS = 5 * 60 * 1000L
         private val TOKEN = Regex("[A-Za-z0-9_-]{16,128}")
         private val REQUEST_TOKEN = Regex("[A-Za-z0-9_-]{1,64}")
-        private val TAG = Regex("^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?(-([a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*$")
         private val processLock = Any()
         @Volatile private var current: TranslationProviderService? = null
+
+        /** Called off the main thread after setup commits an install or removal. */
+        internal fun installedModelsChanged() {
+            current?.refreshCatalog()
+        }
 
         internal fun revoke(context: android.content.Context, caller: ProviderCaller): Boolean = synchronized(processLock) {
             val changed = ProviderGrantStore(context).revoke(caller)
@@ -447,16 +451,13 @@ class TranslationProviderService : Service() {
             }
         } catch (_: Throwable) { false }
 
-        internal fun routeSetupAvailable(context: android.content.Context, source: String, target: String): Boolean = try {
-            HardenedModels(context).approvedPacks().any { it.source == source && it.target == target }
-        } catch (_: Throwable) { false }
+        internal fun routeSetupPackId(context: android.content.Context, source: String, target: String): String? = try {
+            HardenedModels(context).approvedPacks().firstOrNull { it.source == source && it.target == target }?.id
+        } catch (_: Exception) { null }
 
         internal fun validOnboardingTag(tag: String): Boolean = canonicalTag(tag)
 
-        internal fun canonicalTag(tag: String): Boolean {
-            if (tag.length !in 2..35 || !tag.all { it.code < 128 } || !TAG.matches(tag) || tag in setOf("iw", "in", "ji", "und")) return false
-            return try { Locale.forLanguageTag(tag).toLanguageTag() == tag } catch (_: RuntimeException) { false }
-        }
+        internal fun canonicalTag(tag: String): Boolean = canonicalModelLanguage(tag)
 
         internal fun validUnicode(text: String): Boolean {
             var index = 0

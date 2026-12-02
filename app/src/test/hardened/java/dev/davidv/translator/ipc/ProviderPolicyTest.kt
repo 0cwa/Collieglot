@@ -1,14 +1,17 @@
 package dev.davidv.translator.ipc
 
+import dev.davidv.translator.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProviderPolicyTest {
-    @Test fun unconfiguredOrProductionBuildCannotTrustAnyCaller() {
+    @Test fun productionTrustsOnlyThePinnedTrailBlazerSignerAndDevelopmentRequiresAnExplicitSigner() {
         val signer = "a".repeat(64)
         assertFalse(ProviderTrust.enabled(true, "im.collie.app.trailblazer", signer))
+        assertTrue(ProviderTrust.enabled(true, "im.collie.app.trailblazer", BuildConfig.TRAILBLAZER_RELEASE_SIGNER_SHA256))
+        assertFalse(ProviderTrust.enabled(true, "another.app", BuildConfig.TRAILBLAZER_RELEASE_SIGNER_SHA256))
         assertFalse(ProviderTrust.enabled(false, "another.app", signer))
         assertFalse(ProviderTrust.enabled(false, "im.collie.app.trailblazer", ""))
         assertFalse(ProviderTrust.enabled(false, "im.collie.app.trailblazer", "not-a-certificate"))
@@ -44,6 +47,9 @@ class ProviderPolicyTest {
         assertEquals(3L, catalog.value)
         assertFalse(catalog.ready("fr", "en"))
         assertTrue(catalog.ready("es", "en"))
+        assertTrue(catalog.update(emptyList()))
+        assertEquals(4L, catalog.value)
+        assertFalse(catalog.ready("es", "en"))
     }
 
     @Test fun explicitGrantRevocationAndRegrantAdvancePersistentEpoch() {

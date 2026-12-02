@@ -18,8 +18,9 @@ internal object ProviderTrust {
     fun configured(): Boolean = enabled(BuildConfig.COLLIEGLOT_PRODUCTION, BuildConfig.TRANSLATION_CLIENT_PACKAGE,
         BuildConfig.TRANSLATION_CLIENT_SIGNER_SHA256)
 
-    internal fun enabled(production: Boolean, packageName: String, signerSha256: String): Boolean = !production &&
-        packageName == "im.collie.app.trailblazer" && digestPattern.matches(signerSha256)
+    internal fun enabled(production: Boolean, packageName: String, signerSha256: String): Boolean =
+        packageName == "im.collie.app.trailblazer" && digestPattern.matches(signerSha256) &&
+            (!production || signerSha256.equals(BuildConfig.TRAILBLAZER_RELEASE_SIGNER_SHA256, ignoreCase = true))
 
     fun resolveUid(context: Context, uid: Int): ProviderCaller? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !configured()) return null

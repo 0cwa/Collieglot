@@ -109,11 +109,17 @@ class ProviderOnboardingActivity : ComponentActivity() {
             message.text = getString(R.string.provider_grant_first)
             return
         }
-        startActivity(Intent(this, ModelSetupActivity::class.java))
+        val setup = Intent(this, ModelSetupActivity::class.java)
+        sourceTag?.let { source ->
+            val approvedId = TranslationProviderService.routeSetupPackId(this, source, targetTag!!) ?: return
+            setup.putExtra(ModelSetupActivity.EXTRA_PACK_ID, approvedId)
+        }
+        startActivity(setup)
     }
 
     private fun routeReady(): Boolean = sourceTag?.let { TranslationProviderService.routeReady(this, it, targetTag!!) } ?: false
-    private fun setupAvailable(): Boolean = sourceTag?.let { TranslationProviderService.routeSetupAvailable(this, it, targetTag!!) } ?: true
+    private fun setupAvailable(): Boolean =
+        sourceTag?.let { TranslationProviderService.routeSetupPackId(this, it, targetTag!!) != null } ?: true
 
     private fun finishWith(state: String) {
         val result = Intent().putExtra(EXTRA_RESULT_STATE, state)

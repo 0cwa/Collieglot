@@ -29,13 +29,25 @@ pub struct VerifiedNativeEngine { engine: Mutex<Option<BergamotEngine>> }
 fn verified_paths(directory: &std::path::Path) -> Result<ModelPaths, VerifiedEngineError> {
     let meta = std::fs::symlink_metadata(directory).map_err(|_| VerifiedEngineError::Load)?;
     if !directory.is_absolute() || !meta.file_type().is_dir() { return Err(VerifiedEngineError::Load); }
-    let role = |name: &str| -> Result<std::path::PathBuf, VerifiedEngineError> {
+    let role = |name: &str| -> Result<Option<std::path::PathBuf>, VerifiedEngineError> {
         let path = directory.join(name);
-        let meta = std::fs::symlink_metadata(&path).map_err(|_| VerifiedEngineError::Load)?;
-        if path.parent() != Some(directory) || !meta.file_type().is_file() { return Err(VerifiedEngineError::Load); }
-        Ok(path)
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if path.parent() == Some(directory) && meta.file_type().is_file() => Ok(Some(path)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            _ => Err(VerifiedEngineError::Load),
+        }
     };
-    Ok(ModelPaths { model: role("model")?, vocabulary: role("vocabulary")?, shortlist: Some(role("shortlist")?), target_vocabulary: None })
+    let (vocabulary, target_vocabulary) = match (role("vocabulary")?, role("source-vocabulary")?, role("target-vocabulary")?) {
+        (Some(shared), None, None) => (shared, None),
+        (None, Some(source), Some(target)) => (source, Some(target)),
+        _ => return Err(VerifiedEngineError::Load),
+    };
+    Ok(ModelPaths {
+        model: role("model")?.ok_or(VerifiedEngineError::Load)?,
+        vocabulary,
+        shortlist: Some(role("shortlist")?.ok_or(VerifiedEngineError::Load)?),
+        target_vocabulary,
+    })
 }
 
 #[cfg(test)]
@@ -52,6 +64,19 @@ mod verified_paths_tests {
         assert_eq!(paths.shortlist, Some(dir.join("shortlist")));
         std::fs::remove_file(dir.join("model")).unwrap();
         std::fs::create_dir(dir.join("model")).unwrap();
+        assert!(verified_paths(&dir).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn admits_split_vocabulary_and_rejects_mixed_roles() {
+        let dir = std::env::temp_dir().join(format!("verified-split-paths-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        for name in ["model", "source-vocabulary", "target-vocabulary", "shortlist"] { std::fs::write(dir.join(name), b"fixture").unwrap(); }
+        let paths = verified_paths(&dir).unwrap();
+        assert_eq!(paths.vocabulary, dir.join("source-vocabulary"));
+        assert_eq!(paths.target_vocabulary, Some(dir.join("target-vocabulary")));
+        std::fs::write(dir.join("vocabulary"), b"fixture").unwrap();
         assert!(verified_paths(&dir).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }

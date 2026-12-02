@@ -3,18 +3,24 @@ package dev.davidv.translator.ui
 
 import android.net.Uri
 import android.os.Bundle
+import android.text.format.Formatter
 import android.view.WindowManager
+import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import dev.davidv.translator.R
+import dev.davidv.translator.ipc.TranslationProviderService
 import dev.davidv.translator.models.HardenedModels
 import dev.davidv.translator.models.ModelPack
 import java.io.File
@@ -30,9 +36,10 @@ internal class SetupSelection : ViewModel() {
     var packId: String? = null
 }
 
-/** The only inputs are selected through the system picker, one approved role at a time. */
+/** Installs a catalog direction through an explicit download or verified file import. */
 class ModelSetupActivity : ComponentActivity() {
     companion object {
+        internal const val EXTRA_PACK_ID = "dev.davidv.translator.model.PACK_ID"
         private val cleanupFailure = java.util.concurrent.atomic.AtomicBoolean(false)
         private val slot = SetupSlot()
         private val busy get() = slot.busy
@@ -42,7 +49,6 @@ class ModelSetupActivity : ComponentActivity() {
         private fun acquire(): Boolean = slot.acquire()
         private fun release() = slot.release()
     }
-    private val roles = listOf("model", "shortlist", "vocabulary")
     private val selection get() = ViewModelProvider(this)[SetupSelection::class.java]
     private val selected get() = selection.selected
     private val models by lazy { HardenedModels(applicationContext) }
@@ -57,7 +63,9 @@ class ModelSetupActivity : ComponentActivity() {
     private lateinit var choose: Button
     private lateinit var choosePack: Button
     private lateinit var remove: Button
+    private lateinit var download: Button
     private lateinit var explanation: TextView
+    private var installedPackIds = emptySet<String>()
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         selection.pickerPending = false
         if (discardResult) {
@@ -68,33 +76,32 @@ class ModelSetupActivity : ComponentActivity() {
         }
         if (uri == null) { selected.clear(); render("Setup cancelled. Choose the files to try again."); return@registerForActivityResult }
         selected.add(uri)
-        if (selected.size < roles.size) render("Choose the ${roles[selected.size]} file.")
+        if (selected.size < (pack?.assets?.size ?: 0)) renderNextImport()
         else install()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
-        if (selection.packId == null) selection.packId = savedInstanceState?.getString("pack_id") ?: packs.firstOrNull()?.id
+        if (selection.packId == null) {
+            val requested = savedInstanceState?.getString("pack_id") ?: intent.getStringExtra(EXTRA_PACK_ID)
+            selection.packId = packs.firstOrNull { it.id == requested }?.id ?: packs.firstOrNull()?.id
+        }
         discardResult = shouldDiscardRestoredResult(
             savedInstanceState?.getInt("selection_count", 0) ?: 0,
             selected.isNotEmpty(), savedInstanceState?.getBoolean("picker_pending") ?: false
         )
         status = TextView(this).apply { textSize = 16f; accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE }
-        choose = Button(this, null, 0, R.style.CollieglotPrimaryButton).apply { setText(R.string.model_setup_choose); setOnClickListener { selection.pickerPending = true; picker.launch(arrayOf("application/octet-stream", "application/gzip", "*/*")) } }
+        choose = Button(this, null, 0, R.style.CollieglotSecondaryButton).apply {
+            setText(R.string.model_setup_choose)
+            setOnClickListener {
+                selection.pickerPending = true
+                picker.launch(arrayOf("application/octet-stream", "application/gzip", "*/*"))
+            }
+        }
         choosePack = Button(this, null, 0, R.style.CollieglotSecondaryButton).apply {
             visibility = if (packs.size > 1) android.view.View.VISIBLE else android.view.View.GONE
-            setOnClickListener {
-                android.app.AlertDialog.Builder(context)
-                    .setTitle(R.string.model_setup_select_pack)
-                    .setSingleChoiceItems(packs.map { it.directionLabel(context) }.toTypedArray(), packs.indexOfFirst { it.id == selection.packId }) { dialog, index ->
-                        selection.packId = packs[index].id
-                        selected.clear()
-                        describePack()
-                        render("Choose the model file.")
-                        dialog.dismiss()
-                    }.show().window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            }
+            setOnClickListener { showModelPicker() }
         }
         explanation = TextView(this)
         remove = Button(this).apply {
@@ -107,6 +114,10 @@ class ModelSetupActivity : ComponentActivity() {
                     .setPositiveButton(R.string.model_setup_remove_confirmed) { _, _ -> removeModel(target) }
                     .show()
             }
+        }
+        download = Button(this, null, 0, R.style.CollieglotPrimaryButton).apply {
+            setText(R.string.model_setup_download)
+            setOnClickListener { downloadModel() }
         }
         describePack()
         setSetupEnabled(pack != null)
@@ -122,17 +133,18 @@ class ModelSetupActivity : ComponentActivity() {
             addView(choosePack)
             addView(explanation)
             addView(status)
+            addView(download)
             addView(choose)
             addView(remove)
             addView(Button(context).apply { setText(R.string.model_setup_cancel); setOnClickListener { finish() } })
         }
         setCollieglotContent(ScrollView(this).apply { isFillViewport = true; addView(layout) })
         if (pack == null) return
+        refreshInstalled()
         if (acquire()) {
             try { cleanImports() } catch (_: Exception) { setSetupEnabled(false); render("Could not clean up model files."); return }
             finally { release() }
-            render(if (recoveredStaging) "Previous setup files were removed. Choose the model file."
-                else "Choose the ${roles.getOrElse(selected.size) { "model" }} file.")
+            if (recoveredStaging) render("Previous setup files were removed.") else renderNextImport()
         } else {
             waitingForInstall = true
             setSetupEnabled(false)
@@ -146,7 +158,7 @@ class ModelSetupActivity : ComponentActivity() {
                         if (!acquire()) { waitingForInstall = true; return@collect }
                         try { cleanImports() } finally { release() }
                         setSetupEnabled(true)
-                        render(if (recoveredStaging) "Previous setup files were removed. Choose the model file." else "Choose the model file.")
+                        if (recoveredStaging) render("Previous setup files were removed.") else renderNextImport()
                     } catch (_: Exception) { render("Could not clean up model files.") }
                 }
             }
@@ -177,9 +189,64 @@ class ModelSetupActivity : ComponentActivity() {
         return root
     }
     private fun render(message: String) { status.text = message }
+
+    private fun renderNextImport() {
+        val next = pack?.assets?.getOrNull(selected.size) ?: return
+        val name = Uri.parse(next.url).lastPathSegment ?: next.id
+        render(getString(R.string.model_setup_choose_named_file, name))
+    }
+
+    private fun showModelPicker() {
+        val choices = packs.sortedBy { it.directionLabel(this) }
+        val adapter = ArrayAdapter<String>(this, android.R.layout.simple_list_item_1)
+        val search = EditText(this).apply {
+            setSingleLine()
+            setHint(R.string.model_setup_search)
+        }
+        val list = ListView(this).apply {
+            this.adapter = adapter
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(search)
+            addView(list, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, resources.displayMetrics.heightPixels / 2))
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.model_setup_select_pack)
+            .setView(content)
+            .setNegativeButton(R.string.model_setup_cancel, null)
+            .create()
+        var matches = choices
+        fun filter(input: CharSequence) {
+            val term = input.trim()
+            matches = choices.filter { model ->
+                model.directionLabel(this).contains(term, ignoreCase = true) ||
+                    model.source.contains(term, ignoreCase = true) || model.target.contains(term, ignoreCase = true)
+            }
+            adapter.clear()
+            adapter.addAll(matches.map { model ->
+                val label = model.directionLabel(this)
+                if (model.id in installedPackIds) getString(R.string.model_setup_installed_direction, label) else label
+            })
+        }
+        search.doAfterTextChanged { filter(it ?: "") }
+        list.setOnItemClickListener { _, _, index, _ ->
+            selection.packId = matches[index].id
+            selected.clear()
+            describePack()
+            renderNextImport()
+            dialog.dismiss()
+        }
+        filter("")
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        dialog.show()
+    }
+
     private fun setSetupEnabled(enabled: Boolean) {
         choose.isEnabled = enabled
         choosePack.isEnabled = enabled
+        download.isEnabled = enabled
         remove.isEnabled = enabled
     }
 
@@ -189,10 +256,52 @@ class ModelSetupActivity : ComponentActivity() {
             explanation.setText(R.string.model_setup_no_packs)
             return
         }
-        val names = roles.map { role -> Uri.parse(selectedPack.assets.single { it.role == role }.url).lastPathSegment }
+        val names = selectedPack.assets.map { Uri.parse(it.url).lastPathSegment ?: it.id }
         val label = selectedPack.directionLabel(this)
         choosePack.text = label
-        explanation.text = getString(R.string.model_setup_explanation, label, names[0], names[1], names[2])
+        explanation.text = getString(R.string.model_setup_explanation_dynamic, label, names.joinToString(", "))
+        val wireBytes = selectedPack.assets.sumOf { it.wire.length }
+        download.text = getString(R.string.model_setup_download_size, Formatter.formatShortFileSize(this, wireBytes))
+        updateInstalledActions()
+    }
+
+    private fun refreshInstalled() {
+        lifecycleScope.launch {
+            installedPackIds = withContext(Dispatchers.IO) {
+                models.installedPacks().map { it.id }.toSet()
+            }
+            updateInstalledActions()
+        }
+    }
+
+    private fun updateInstalledActions() {
+        val installed = pack?.id?.let { it in installedPackIds } == true
+        remove.visibility = if (installed) android.view.View.VISIBLE else android.view.View.GONE
+        download.visibility = if (installed) android.view.View.GONE else android.view.View.VISIBLE
+        choose.setText(if (installed) R.string.model_setup_replace else R.string.model_setup_choose)
+    }
+
+    private fun downloadModel() {
+        val target = pack ?: return
+        if (!acquire()) { render(getString(R.string.model_setup_busy)); return }
+        selected.clear()
+        setSetupEnabled(false)
+        render(getString(R.string.model_setup_downloading))
+        lifecycleScope.launch {
+            try {
+                val activeJob = coroutineContext[kotlinx.coroutines.Job]!!
+                withContext(Dispatchers.IO) {
+                    val cancelled = { !activeJob.isActive || attempt.isWithdrawn() }
+                    models.download(target.id, cancelled).use { stage ->
+                        models.activate(stage, target.engine, commit = attempt::commit, cancelled = cancelled)
+                    }
+                    TranslationProviderService.installedModelsChanged()
+                }
+                render(getString(R.string.model_setup_installed))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { render(getString(R.string.model_setup_retry)) }
+            finally { release(); setSetupEnabled(true); refreshInstalled() }
+        }
     }
 
     private fun removeModel(target: ModelPack) {
@@ -200,12 +309,15 @@ class ModelSetupActivity : ComponentActivity() {
         setSetupEnabled(false)
         lifecycleScope.launch {
             try {
-                withContext(Dispatchers.IO) { models.remove(target.id) }
+                withContext(Dispatchers.IO) {
+                    models.remove(target.id)
+                    TranslationProviderService.installedModelsChanged()
+                }
                 selected.clear()
-                render("Model removed. Choose the files to install it again.")
+                render(getString(R.string.model_setup_removed))
             } catch (_: kotlinx.coroutines.CancellationException) { throw kotlinx.coroutines.CancellationException() }
             catch (_: Exception) { render("Could not remove the model. Try again.") }
-            finally { release(); setSetupEnabled(true) }
+            finally { release(); setSetupEnabled(true); refreshInstalled() }
         }
     }
     private fun install() {
@@ -230,9 +342,10 @@ class ModelSetupActivity : ComponentActivity() {
                     } catch (error: Throwable) { handles.forEach { it.close() }; throw error }
                     val files = mutableMapOf<String, File>()
                     try {
-                        roles.forEachIndexed { index, role ->
+                        target.assets.forEachIndexed { index, asset ->
                             coroutineContext.ensureActive()
-                            val limit = target.assets.single { it.role == role }.wire.length
+                            val role = asset.role
+                            val limit = asset.wire.length
                             val (file, output) = attempt.create(root)
                             files[role] = file
                             val fd = handles[index].fileDescriptor
@@ -248,6 +361,7 @@ class ModelSetupActivity : ComponentActivity() {
                         models.importWire(target.id, files) { !job.isActive || attempt.isWithdrawn() }.use { stage ->
                             models.activate(stage, target.engine, commit = attempt::commit) { !job.isActive || attempt.isWithdrawn() }
                         }
+                        TranslationProviderService.installedModelsChanged()
                     } finally {
                         handles.forEach { try { it.close() } catch (_: IOException) {} }
                         var failed = false
@@ -258,7 +372,7 @@ class ModelSetupActivity : ComponentActivity() {
                 render("Model installed and verified. Return to translation.")
             } catch (_: kotlinx.coroutines.CancellationException) { throw kotlinx.coroutines.CancellationException() }
             catch (_: Exception) { render("Model setup failed. Check the selected files and try again.") }
-            finally { release(); setSetupEnabled(true) }
+            finally { release(); setSetupEnabled(true); refreshInstalled() }
         }
     }
 }
