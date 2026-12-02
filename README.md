@@ -6,6 +6,8 @@
 
 Collieglot is a fork of [Offline Translator](https://github.com/DavidVentura/offline-translator) for on-device text translation on Android. Open **Set up model** to search and download any of Offline Translator’s 121 direct translation directions. The APK contains no model files. Once a model is installed, you can use it offline in Collieglot and in compatible versions of Collie TrailBlazer after granting access.
 
+For a pair such as Spanish to German, download Spanish to English and English to German. Collieglot and compatible TrailBlazer versions can then translate through English on your device.
+
 See [model setup](docs/models/POLICY.md) for manual imports and [Collieglot releases](https://github.com/0cwa/Collieglot/releases) for release-specific capabilities.
 
 ## Get Collieglot
