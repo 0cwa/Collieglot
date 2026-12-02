@@ -1,5 +1,6 @@
 package dev.davidv.translator.engine
 
+import dev.davidv.translator.gateway.TranslationPolicy
 import dev.davidv.translator.gateway.VerifiedLanguageSnapshot
 import dev.davidv.translator.models.HardenedModels
 import dev.davidv.translator.models.ModelGenerationStore
@@ -19,10 +20,15 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** Only gateway-created snapshots can name a generation. */
-internal class ApprovedSnapshot(val selection: ModelGenerationStore.Selection, private val pack: ModelPack) : VerifiedLanguageSnapshot {
-    override fun supports(source: String?, target: String) = source == pack.source && target == pack.target
+internal class ApprovedSnapshot(
+    val selections: List<ModelGenerationStore.Selection>,
+    private val source: String,
+    private val target: String,
+) : VerifiedLanguageSnapshot {
+    override fun supports(source: String?, target: String) = source == this.source && target == this.target
 }
 
 /** Handles share one process scheduler so the standalone screen and Binder service cannot race native calls. */
@@ -32,9 +38,17 @@ internal class TranslationGateway private constructor(private val shared: Shared
     fun openSession(waitForActiveCancellationDrain: Boolean = false): SessionOpening =
         shared.scheduler.openSession(waitForActiveCancellationDrain)
     fun submit(session: Session, text: String, pack: ModelPack, callback: (Outcome) -> Unit): Admission {
-        val snapshot = shared.models.gatewaySelection(pack)?.let { ApprovedSnapshot(it, pack) }
+        val snapshot = shared.models.gatewaySelection(pack)?.let { ApprovedSnapshot(listOf(it), pack.source, pack.target) }
         return shared.scheduler.submit(session, text, pack.source, pack.target, snapshot, callback)
     }
+
+    fun submitPivot(session: Session, text: String, first: ModelPack, second: ModelPack, callback: (Outcome) -> Unit): Admission {
+        require(first.target == "en" && second.source == "en" && first.source != second.target)
+        val snapshot = shared.models.pivotSelections(first, second)
+            ?.let { ApprovedSnapshot(it, first.source, second.target) }
+        return shared.scheduler.submit(session, text, first.source, second.target, snapshot, callback)
+    }
+
     fun cancel(session: Session, request: Request) = shared.scheduler.cancel(session, request)
     fun closeSession(session: Session) = shared.scheduler.closeSession(session)
     override fun close() {
@@ -42,7 +56,7 @@ internal class TranslationGateway private constructor(private val shared: Shared
     }
 
     private class SharedGateway(val models: HardenedModels) {
-        val adapter = GatewayEngine(acquire = models::gatewayLease, open = HardenedEngine::open)
+        val adapter = GatewayEngine(acquire = models::gatewayLeases, open = HardenedEngine::open)
         val scheduler = BoundedTranslationScheduler(adapter)
         var closing = false
         var poisoned = false
@@ -103,7 +117,7 @@ internal class TranslationGateway private constructor(private val shared: Shared
 
 /** Testable adapter; production supplies only the private store and verified native loader. */
 internal class GatewayEngine(
-    private val acquire: (ModelGenerationStore.Selection, () -> Boolean) -> ModelGenerationStore.Lease?,
+    private val acquire: (List<ModelGenerationStore.Selection>, () -> Boolean) -> List<ModelGenerationStore.Lease>?,
     private val open: (ModelGenerationStore.Lease) -> VerifiedEngine,
 ) : TranslationEngine {
     @Volatile private var poisoned = false
@@ -115,11 +129,33 @@ internal class GatewayEngine(
     override fun translate(text: String, source: String?, target: String, snapshot: VerifiedLanguageSnapshot,
         cancellation: EngineCancellation): String {
         if (poisoned) throw EngineException(EngineFailure.CLOSED)
-        val selection = (snapshot as? ApprovedSnapshot)?.selection ?: throw SelectedModelUnavailable()
+        val selections = (snapshot as? ApprovedSnapshot)?.selections ?: throw SelectedModelUnavailable()
         if (cancellation.isCancelled) throw EngineException(EngineFailure.CLOSED)
-        val lease = try { acquire(selection) { cancellation.isCancelled } } catch (_: java.util.concurrent.CancellationException) {
+
+        val active = AtomicReference<VerifiedEngine.Request?>()
+        cancellation.onCancel { active.get()?.cancel() }
+        val leases = try { acquire(selections) { cancellation.isCancelled } } catch (_: java.util.concurrent.CancellationException) {
             throw EngineException(EngineFailure.CLOSED)
         } catch (_: Throwable) { throw SelectedModelUnavailable() } ?: throw SelectedModelUnavailable()
+        val pending = ArrayDeque(leases)
+        try {
+            var translated = text
+            while (pending.isNotEmpty()) {
+                if (!TranslationPolicy.fitsInput(translated)) throw EngineException(EngineFailure.TRANSLATE)
+                translated = translateStep(pending.removeFirst(), translated, active, cancellation)
+            }
+            return translated
+        } finally {
+            pending.forEach(ModelGenerationStore.Lease::close)
+        }
+    }
+
+    private fun translateStep(
+        lease: ModelGenerationStore.Lease,
+        text: String,
+        active: AtomicReference<VerifiedEngine.Request?>,
+        cancellation: EngineCancellation,
+    ): String {
         if (cancellation.isCancelled) {
             lease.close()
             throw EngineException(EngineFailure.CLOSED)
@@ -134,9 +170,11 @@ internal class GatewayEngine(
         }
         try {
             val request = engine.request()
-            cancellation.onCancel { request.cancel() }
+            active.set(request)
+            if (cancellation.isCancelled) request.cancel()
             return engine.translate(request, text) ?: throw EngineException(EngineFailure.TRANSLATE)
         } finally {
+            active.set(null)
             try { engine.close() } catch (_: Throwable) {
                 // Unknown native destruction retains its lease; never open another route.
                 poisoned = true

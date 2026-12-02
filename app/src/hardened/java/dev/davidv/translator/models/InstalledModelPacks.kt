@@ -31,6 +31,25 @@ internal class InstalledModelPacks(private val privateRoot: File, private val po
             pack.engine, selected, cancelled)
     }
 
+    /** Acquire the requested generations as a unit before the first engine starts. */
+    fun leaseAll(
+        selections: List<ModelGenerationStore.Selection>,
+        cancelled: () -> Boolean,
+    ): List<ModelGenerationStore.Lease>? = synchronized(ModelGenerationStore) {
+        val acquired = ArrayList<ModelGenerationStore.Lease>(selections.size)
+        var complete = false
+        try {
+            for (selection in selections) {
+                val lease = lease(selection, cancelled) ?: return@synchronized null
+                acquired.add(lease)
+            }
+            complete = true
+            acquired
+        } finally {
+            if (!complete) acquired.forEach(ModelGenerationStore.Lease::close)
+        }
+    }
+
     fun activate(stage: QuarantinedPack, engine: String, commit: ((() -> Unit) -> Unit), cancelled: () -> Boolean) {
         val pack = policy.resolve(stage.pack.id)
         val root = root(pack)

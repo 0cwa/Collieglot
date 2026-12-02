@@ -21,11 +21,13 @@ object TranslationPolicy {
         if (text.isEmpty() || !validLanguage(target) || (source != null && !validLanguage(source))) {
             return TranslationError.INVALID_INPUT
         }
-        if (!fits(text, INPUT_UNITS, INPUT_BYTES)) return TranslationError.INPUT_TOO_LARGE
+        if (!fitsInput(text)) return TranslationError.INPUT_TOO_LARGE
         if (snapshot == null) return TranslationError.MODEL_NOT_INSTALLED
         if (!snapshot.supports(source, target)) return TranslationError.UNSUPPORTED_LANGUAGE
         return null
     }
+
+    internal fun fitsInput(text: String): Boolean = fits(text, INPUT_UNITS, INPUT_BYTES)
 
     fun output(text: String): TranslationError? =
         if (fits(text, OUTPUT_UNITS, OUTPUT_BYTES)) null else TranslationError.OUTPUT_TOO_LARGE
