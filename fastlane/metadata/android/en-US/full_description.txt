@@ -4,6 +4,8 @@ Select text in another app and open Collieglot from Android's text selection men
 
 In Set up model, search 121 translation directions from the Offline Translator catalog and download the ones you need. Collieglot verifies the files on your device before installing them. Model files are downloaded on demand. Installed directions work offline in Collieglot and in compatible versions of Collie TrailBlazer after you grant access.
 
+To translate between two languages through English, install the source-to-English and English-to-target models. Then choose the direction labeled via English.
+
 See the project page for downloads and model setup.
 https://github.com/0cwa/Collieglot
 

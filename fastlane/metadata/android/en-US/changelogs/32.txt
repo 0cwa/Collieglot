@@ -1,3 +1,5 @@
 Download any of 121 translation directions from the Offline Translator catalog. Models are verified when installed and work offline. No models are bundled in the app.
 
 Search for languages in Set up model, remove downloads you no longer need, and use installed models from compatible versions of Collie TrailBlazer.
+
+Translate between installed languages through English when both model directions are available.

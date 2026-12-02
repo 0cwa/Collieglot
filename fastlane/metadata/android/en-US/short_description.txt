@@ -1,1 +1,1 @@
-Translate selected Spanish text into English on your device.
+Translate selected text offline with downloadable language models.

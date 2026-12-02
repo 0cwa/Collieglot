@@ -5,6 +5,8 @@
   <string name="hardened_direction">%1$s to %2$s</string>
   <string name="hardened_change_direction">Change direction (%1$s)</string>
   <string name="hardened_choose_direction">Installed translation directions</string>
+  <string name="hardened_choose_source">Source language</string>
+  <string name="hardened_pivot_direction">%1$s to %2$s via English</string>
   <string name="hardened_preview">Review the selected text, then choose Translate.</string>
   <string name="hardened_empty">No text selected.</string>
   <string name="hardened_translating">Translating…</string>

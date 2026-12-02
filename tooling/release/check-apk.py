@@ -12,7 +12,10 @@ ANDROID = "{http://schemas.android.com/apk/res/android}"
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = "org.collieglot.translator"
 TRAILBLAZER_PACKAGE = "im.collie.app.trailblazer"
-PROVIDER_ACTION = "org.collie.translation.ipc.v1.action.TRANSLATE"
+PROVIDER_ACTIONS = [
+    "org.collie.translation.ipc.v1.action.TRANSLATE",
+    "org.collie.translation.ipc.v2.action.TRANSLATE",
+]
 PRODUCTION_ASSETS = {
     "assets/Readability.js",
     "assets/adblock-cosmetic.js",
@@ -76,7 +79,7 @@ def check(apk):
         "Unexpected service set",
     )
     need(
-        [node.get(ANDROID + "name") for node in services[0].findall("intent-filter/action")] == [PROVIDER_ACTION],
+        [node.get(ANDROID + "name") for node in services[0].findall("intent-filter/action")] == PROVIDER_ACTIONS,
         "Unexpected translation service action",
     )
     activities = {
