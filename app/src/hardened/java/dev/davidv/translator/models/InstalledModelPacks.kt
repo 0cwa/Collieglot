@@ -16,7 +16,10 @@ internal class InstalledModelPacks(private val privateRoot: File, private val po
         }
     }
 
-    fun installed(): List<ModelPack> = policy.approvedPacks().filter { selection(it) != null }
+    fun installed(): List<ModelPack> = policy.approvedPacks().filter { pack ->
+        val selected = selection(pack) ?: return@filter false
+        ModelGenerationStore.hasReadableGeneration(root(pack), selected, pack)
+    }
 
     fun selection(pack: ModelPack): ModelGenerationStore.Selection? =
         ModelGenerationStore.selection(root(pack))?.takeIf {
@@ -27,8 +30,16 @@ internal class InstalledModelPacks(private val privateRoot: File, private val po
     fun lease(selected: ModelGenerationStore.Selection, cancelled: () -> Boolean): ModelGenerationStore.Lease? {
         val pack = policy.resolve(selected.packId)
         if (selection(pack) != selected) return null
-        return ModelGenerationStore.leaseExpected(root(pack), pack.id, policy, selected.policyDigest,
-            pack.engine, selected, cancelled)
+        val root = root(pack)
+        val lease = try {
+            ModelGenerationStore.leaseExpected(root, pack.id, policy, selected.policyDigest,
+                pack.engine, selected, cancelled)
+        } catch (error: IOException) {
+            ModelGenerationStore.forgetUnavailableSelection(root, selected)
+            throw error
+        }
+        if (lease == null) ModelGenerationStore.forgetUnavailableSelection(root, selected)
+        return lease
     }
 
     /** Acquire the requested generations as a unit before the first engine starts. */
