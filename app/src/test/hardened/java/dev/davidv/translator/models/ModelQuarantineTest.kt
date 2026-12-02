@@ -276,7 +276,7 @@ class ModelQuarantineTest {
     private fun hash(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it.toInt() and 255) }
     internal fun gzip(b: ByteArray) = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(b) } }.toByteArray()
     internal fun policy(wire: ByteArray, installed: ByteArray, encoding: String = "gzip", twoPacks: Boolean = false): ModelPolicy {
-        val original = File("app/src/hardened/assets/model-policy.json").readText()
+        val original = File("docs/models/prototype-candidate.json").readText()
         val item = Regex("\\{\\s*\"id\": \"mozilla-esen-model\".*?\"provenance\": \"mozilla-archive-e7957fc\"\\s*}", RegexOption.DOT_MATCHES_ALL).find(original)!!.value
         fun asset(id: String, role: String) = item.replace("mozilla-esen-model", id).replace("\"role\": \"model\"", "\"role\": \"$role\"")
             .replace("\"encoding\": \"gzip\"", "\"encoding\": \"$encoding\"")

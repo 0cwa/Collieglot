@@ -18,7 +18,7 @@ class VerifiedEngineTest {
         val bytes = "fixture".toByteArray()
         val wire = ByteArrayOutputStream().also { GZIPOutputStream(it).use { gz -> gz.write(bytes) } }.toByteArray()
         fun hash(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it.toInt() and 255) }
-        val original = File("app/src/hardened/assets/model-policy.json").readText()
+        val original = File("docs/models/prototype-candidate.json").readText()
         val item = Regex("\\{\\s*\"id\": \"mozilla-esen-model\".*?\"provenance\": \"mozilla-archive-e7957fc\"\\s*}", RegexOption.DOT_MATCHES_ALL).find(original)!!.value
         fun asset(id: String, role: String) = item.replace("mozilla-esen-model", id).replace("\"role\": \"model\"", "\"role\": \"$role\"")
             .replace("54247f1e057180bca1d404dfd5c12836f65bc96cef7af98e59e55acb8bd093b1", hash(wire)).replace("23288494", wire.size.toString())
