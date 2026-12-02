@@ -12,6 +12,8 @@ import tempfile
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+import verify
+
 
 ROOT = Path(__file__).resolve().parents[2]
 MIRROR = "offline-translator.davidv.dev"
@@ -142,7 +144,10 @@ def retrieve(url, length, records):
 
 
 def policy_packs(routes, receipts, old_policy):
-    old_packs = {(p["source"], p["target"]): p for p in old_policy["packs"]}
+    old_packs = {
+        (pack["source"], pack["target"]): pack for pack in old_policy["packs"]
+        if pack["id"] in {"mozilla-base-memory-es-en", "mozilla-base-memory-fr-en"}
+    }
     packs = []
     for (source, target), variants in sorted(routes.items()):
         primary = variants[max(variants)]
@@ -166,15 +171,47 @@ def policy_packs(routes, receipts, old_policy):
     return packs
 
 
+def check_output(directory, index, routes, wire_lengths, baseline, objects):
+    verified = load(directory / "verified-model-inventory.json")
+    receipts = verified["assets"]
+    if verified["upstreamSha256"] != index["upstreamSha256"] or receipts.keys() != wire_lengths.keys():
+        raise ValueError("Verified inventory does not cover the pinned source")
+    for url, length in wire_lengths.items():
+        receipt = receipts[url]
+        verify.fields(receipt, ("url", "wire", "installed", "encoding", "license", "provenance"))
+        verify.blob(receipt["wire"])
+        verify.blob(receipt["installed"])
+        records = objects[mirror_object(url)]
+        provenance = "offline-translator-" + records[0][0].replace("_", "-")
+        if (receipt["url"] != url or receipt["wire"]["length"] != length or receipt["encoding"] != "gzip"
+            or receipt["license"] != "NOASSERTION" or receipt["provenance"] != provenance):
+            raise ValueError(f"Incorrect verified receipt: {url}")
+        for _, record in records:
+            installed = receipt["installed"]
+            if (record.get("uncompressedHash", installed["sha256"]) != installed["sha256"]
+                or record.get("uncompressedSize", installed["length"]) != installed["length"]):
+                raise ValueError(f"Incorrect installed commitment: {url}")
+    expected = {"version": 1, "packs": policy_packs(routes, receipts, baseline)}
+    if verify.load(directory / "model-policy.json") != expected:
+        raise ValueError("Generated policy differs from verified inventory")
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--inventory", type=Path, default=ROOT / "tooling/models/translation-index.json")
-    cli.add_argument("--output", type=Path)
+    modes = cli.add_mutually_exclusive_group()
+    modes.add_argument("--output", type=Path)
+    modes.add_argument("--check-output", type=Path)
     args = cli.parse_args()
     index = load(args.inventory)
     objects = known_objects()
     routes, wire_lengths = validate_index(index, objects)
     print(f"{len(routes)} directions, {len(wire_lengths)} files, {sum(wire_lengths.values()):,} wire bytes")
+    baseline = verify.load(ROOT / "app/src/hardened/assets/model-policy.json")
+    if args.check_output is not None:
+        check_output(args.check_output, index, routes, wire_lengths, baseline, objects)
+        print("Verified metadata and complete policy match the pinned inventory")
+        return
     if args.output is None:
         return
 
@@ -184,8 +221,7 @@ def main():
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         receipts = dict(pool.map(fetch, sorted(wire_lengths.items())))
-    baseline = load(ROOT / "app/src/hardened/assets/model-policy.json")
-    policy = {"version": 1, "packs": policy_packs(routes, receipts, baseline)}
+    policy = verify.validate({"version": 1, "packs": policy_packs(routes, receipts, baseline)})
     args.output.mkdir(parents=True, exist_ok=True)
     for filename, content in (
         ("model-policy.json", policy),

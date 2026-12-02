@@ -64,5 +64,24 @@ class PolicyTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             json.loads('{"version":1,"version":1,"packs":[]}', object_pairs_hook=verify.pairs)
 
+    def test_mirror_pack_supports_script_tag_and_split_vocabulary(self):
+        pack = self.policy['packs'][0]
+        pack.update(source='en', target='zh-Hant')
+        vocabulary = pack['assets'][-1]
+        vocabulary.update(role='source-vocabulary')
+        pack['assets'].append(dict(vocabulary, id='target-vocab', role='target-vocabulary'))
+        for asset in pack['assets']:
+            asset.update(
+                url=f"https://offline-translator.davidv.dev/translation/1/models/en-zh_hant/{asset['role']}.gz",
+                license='NOASSERTION',
+                provenance='offline-translator-gcs-models',
+            )
+        verify.validate(self.policy)
+        self.reject(lambda p: p['packs'][0].update(target='zh_hant'))
+        self.reject(lambda p: p['packs'][0]['assets'].pop())
+        self.reject(lambda p: p['packs'][0]['assets'][2].update(role='vocabulary'))
+        self.reject(lambda p: p['packs'][0]['assets'][0].update(license='MPL-2.0'))
+        self.reject(lambda p: p['packs'][0]['assets'][0].update(url=vocabulary['url'] + '?redirect=1'))
+
 
 if __name__ == '__main__': unittest.main()
