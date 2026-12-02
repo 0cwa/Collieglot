@@ -1,10 +1,10 @@
 # Collieglot corresponding source
 
-To obtain the application source for the 0.1.1 APK and its build scripts,
+To obtain the application source for the 0.2.0 APK and its build scripts,
 clone the exact release tag:
 
 ```sh
-git clone --recurse-submodules --branch collieglot-v0.1.1 https://github.com/0cwa/Collieglot.git
+git clone --recurse-submodules --branch collieglot-v0.2.0 https://github.com/0cwa/Collieglot.git
 cd Collieglot
 docker build -t collieglot-build .
 docker run --rm -v "$PWD:/build/build/dev.davidv.translator/" \
@@ -34,12 +34,13 @@ Recursively initialize submodules in those pinned Git checkouts.
 | Android native libraries | See the pinned NDK sources and `NOTICE` files for libc++, the [AndroidX source and notices](https://android.googlesource.com/platform/frameworks/support/) for CameraX and Graphics, and [JNA 5.14.0](https://github.com/java-native-access/jna/tree/5.14.0) for JNA and libffi licenses and corresponding source. |
 
 Model binary files are obtained separately. The
-[model policy](../../app/src/hardened/assets/model-policy.json) contains file
-commitments and Mozilla provenance for the approved model.
+[model policy](../../app/src/hardened/assets/model-policy.json) contains the file
+commitments and provenance for each approved download. The [model setup
+documentation](../models/POLICY.md) describes the source catalog and verification.
 
 The APK includes a copy of the third-party license and notice texts. Read
 the bundled copy with:
 
 ```sh
-unzip -p Collieglot-v0.1.1-arm64-v8a.apk assets/third-party-notices.txt.gzip | gzip -dc
+unzip -p Collieglot-v0.2.0-arm64-v8a.apk assets/third-party-notices.txt.gzip | gzip -dc
 ```
