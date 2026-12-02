@@ -11,7 +11,7 @@ class GatewayEngineTest {
             VerifiedEngineTest().fixture { _, second, _ ->
                 var attempt = 0
                 val adapter = GatewayEngine(
-                    acquire = { _, _ -> if (attempt == 0) first else second },
+                    acquire = { _, _ -> listOf(if (attempt == 0) first else second) },
                     open = { lease ->
                         if (attempt++ == 0) VerifiedEngine.load(lease, VerifiedNativeLoader { throw NativeLoadRejected() })
                         else VerifiedEngine.load(lease, VerifiedNativeLoader { object : VerifiedNativeEngine {
@@ -21,7 +21,8 @@ class GatewayEngineTest {
                         } })
                     },
                 )
-                val snapshot = ApprovedSnapshot(ModelGenerationStore.Selection("pack", "generation", "digest"), first.pack)
+                val selection = ModelGenerationStore.Selection("pack", "generation", "digest")
+                val snapshot = ApprovedSnapshot(listOf(selection), first.pack.source, first.pack.target)
                 assertEquals(EngineFailure.LOAD, (runCatching { adapter.translate("one", "es", "en", snapshot, EngineCancellation()) }.exceptionOrNull() as EngineException).failure)
                 assertFalse(adapter.isPoisoned())
                 assertEquals("two", adapter.translate("two", "es", "en", snapshot, EngineCancellation()))

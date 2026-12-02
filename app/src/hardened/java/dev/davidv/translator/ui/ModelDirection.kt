@@ -6,8 +6,10 @@ import dev.davidv.translator.R
 import dev.davidv.translator.models.ModelPack
 import java.util.Locale
 
-internal fun ModelPack.directionLabel(context: Context): String {
+internal fun String.languageLabel(context: Context): String {
     val locale = ConfigurationCompat.getLocales(context.resources.configuration)[0] ?: Locale.getDefault()
-    return context.getString(R.string.hardened_direction,
-        Locale.forLanguageTag(source).getDisplayName(locale), Locale.forLanguageTag(target).getDisplayName(locale))
+    return Locale.forLanguageTag(this).getDisplayName(locale)
 }
+
+internal fun ModelPack.directionLabel(context: Context): String =
+    context.getString(R.string.hardened_direction, source.languageLabel(context), target.languageLabel(context))
