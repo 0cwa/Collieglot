@@ -1,10 +1,10 @@
-Collieglot translates selected Spanish text into English on your Android device.
+Collieglot translates selected text on your Android device.
 
-Select Spanish text in another app and open Collieglot from Android's text selection menu. Review the selected text and tap Translate.
+Select text in another app and open Collieglot from Android's text selection menu. Choose an installed direction, review the selected text, and tap Translate.
 
-To get started, install the Spanish-to-English model by importing the three approved Mozilla gzip files in Collieglot's Set up model screen. Collieglot verifies each file on your device before installation. The files are provided separately; model setup does not download them.
+In Set up model, search 121 translation directions from the Offline Translator catalog and download the ones you need. Collieglot verifies the files on your device before installing them. Model files are downloaded on demand. Installed directions work offline in Collieglot and in compatible versions of Collie TrailBlazer after you grant access.
 
-Model setup instructions and file links:
-https://github.com/0cwa/Collieglot/releases/tag/collieglot-v0.1.0
+See the project page for downloads and model setup.
+https://github.com/0cwa/Collieglot
 
-Translation runs on your device after the model is installed. Collieglot's hardened release supports Spanish-to-English text translation.
+Translation runs entirely on your device.

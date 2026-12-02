@@ -1,5 +1,7 @@
 # Offline language files setup
 
+For Collieglot, follow the [Collieglot model setup guide](docs/models/POLICY.md). The instructions below apply to upstream Offline Translator.
+
 This guide explains how to pre-download the model files on your computer and transfer them to your Android device for offline use with the Translator app.
 
 You only need this guide if you want to download files on another device and then copy them to where you intend to use the translator. In the normal case the app downloads everything itself.
