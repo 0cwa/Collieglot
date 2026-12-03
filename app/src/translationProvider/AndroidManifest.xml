@@ -6,6 +6,7 @@
   <application>
     <service android:name=".ipc.TranslationProviderService" android:exported="true">
       <intent-filter><action android:name="org.collie.translation.ipc.v1.action.TRANSLATE" /></intent-filter>
+      <intent-filter><action android:name="org.collie.translation.ipc.v2.action.TRANSLATE" /></intent-filter>
     </service>
     <activity android:name=".ipc.ProviderOnboardingActivity" android:exported="true" android:launchMode="standard" android:excludeFromRecents="true" android:taskAffinity="">
       <intent-filter><action android:name="org.collie.translation.ipc.v1.action.ONBOARD_OR_SETUP" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>

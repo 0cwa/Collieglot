@@ -3,7 +3,7 @@
 The release targets the hardened Android app on `arm64-v8a`. The production
 build properties are `-PhardenedProfile=true -PcollieglotProduction=true`. The APK
 uses application ID `org.collieglot.translator`, the launcher label Collieglot,
-version name `0.1.1`, and ABI-specific version code `22`. Development builds
+version name `0.2.0`, and ABI-specific version code `32`. Development builds
 use Collieglot Dev and `org.collieglot.translator.dev`.
 
 1. Run **Collieglot release** on `master` with the full commit SHA in
@@ -15,19 +15,19 @@ use Collieglot Dev and `org.collieglot.translator.dev`.
    dependency, make corresponding source and required notices available, and
    record the integrated upstream rehearsal, independent build comparison and
    tested Android/ABI/model matrix. Include model provenance, device coverage,
-   support review conditions, and source links in `docs/release/v0.1.1.md`. The
-   APK contains the approved model policy. Users import model files separately.
+   support review conditions, and source links in `docs/release/v0.2.0.md`. The
+   APK contains the approved model policy. Users download or import model files separately.
    See the [native inventory](../dependencies/native-inventory.md) for open
    distribution questions.
 3. Sign the verified artifact locally with the production Android key. Run
    `zipalign -P 16 -f 4` before `apksigner sign`. Name the result
-   `Collieglot-v0.1.1-arm64-v8a.apk` and run
-   `sha256sum Collieglot-v0.1.1-arm64-v8a.apk > Collieglot-v0.1.1-arm64-v8a.apk.sha256`.
+   `Collieglot-v0.2.0-arm64-v8a.apk` and run
+   `sha256sum Collieglot-v0.2.0-arm64-v8a.apk > Collieglot-v0.2.0-arm64-v8a.apk.sha256`.
    Keep a recoverable copy of the key and store only its lowercase,
    separator-free certificate fingerprint in the repository Actions variable
    `COLLIEGLOT_CERT_SHA256`.
-4. Create a GitHub draft release for `collieglot-v0.1.1` targeting the reviewed SHA. Title
-   the release **Collieglot 0.1.1**, use the tracked notes as its body, and
+4. Create a GitHub draft release for `collieglot-v0.2.0` targeting the reviewed SHA. Title
+   the release **Collieglot 0.2.0**, use the tracked notes as its body, and
    attach the APK and checksum. Keep both exact files through publication.
    If staging stops partway, resume the same draft with those files.
 5. Dispatch the workflow on the same commit with **publish** on and the signed

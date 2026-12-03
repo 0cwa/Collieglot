@@ -26,6 +26,8 @@ import dev.davidv.translator.engine.TranslationGateway
 import dev.davidv.translator.gateway.TranslationError
 import dev.davidv.translator.models.HardenedModels
 import dev.davidv.translator.models.ModelPack
+import dev.davidv.translator.models.TranslationDirection
+import dev.davidv.translator.models.directionsFrom
 import dev.davidv.translator.scheduler.Admission
 import dev.davidv.translator.scheduler.Outcome
 import dev.davidv.translator.scheduler.Request
@@ -33,6 +35,7 @@ import dev.davidv.translator.scheduler.Session
 import dev.davidv.translator.scheduler.SessionOpening
 import dev.davidv.translator.ui.setCollieglotContent
 import dev.davidv.translator.ui.directionLabel
+import dev.davidv.translator.ui.languageLabel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,7 +52,7 @@ internal class SensitiveSession : ViewModel() {
     private set
   var busy = false
     private set
-  var pack: ModelPack? = null
+  var direction: TranslationDirection? = null
     private set
   var changed: (() -> Unit)? = null
   private val handler = Handler(Looper.getMainLooper())
@@ -62,10 +65,10 @@ internal class SensitiveSession : ViewModel() {
   private var expiresAt = 0L
   private val expire = Runnable { clear() }
 
-  fun selectPack(selected: ModelPack?) {
-    if (pack == selected) return
+  fun selectDirection(selected: TranslationDirection?) {
+    if (direction == selected) return
     cancelWork()
-    pack = selected
+    direction = selected
     error = null
     output = null
     changed?.invoke()
@@ -73,7 +76,7 @@ internal class SensitiveSession : ViewModel() {
 
   fun translate(models: HardenedModels) {
     val text = input ?: return
-    val selected = pack ?: return
+    val selected = direction ?: return
     if (busy) return
     cancelWork()
     val current = generation
@@ -91,7 +94,7 @@ internal class SensitiveSession : ViewModel() {
         if (generation != current) return@launch
         var submitted: Request? = null
         val submittedAt = System.nanoTime() / 1_000_000
-        val admission = engine.submit(session, text, selected) { outcome ->
+        val completed: (Outcome) -> Unit = { outcome ->
           handler.post {
             val accepted = submitted
             if (generation != current || accepted == null || request !== accepted || owner !== session) return@post
@@ -105,6 +108,12 @@ internal class SensitiveSession : ViewModel() {
             }
             changed?.invoke()
           }
+        }
+        val second = selected.second
+        val admission = if (second == null) {
+          engine.submit(session, text, selected.first, completed)
+        } else {
+          engine.submitPivot(session, text, selected.first, second, completed)
         }
         when (admission) {
           is Admission.Accepted -> { submitted = admission.request; request = admission.request }
@@ -236,8 +245,8 @@ class HardenedActivity : ComponentActivity() {
   private fun render() {
     content.text = session.input.orEmpty()
     result.text = session.output.orEmpty()
-    val selected = session.pack?.takeIf { it in installedPacks }
-    val label = selected?.directionLabel(this)
+    val selected = session.direction?.takeIf { it.isInstalled(installedPacks) }
+    val label = selected?.label()
     direction.text = label
     direction.visibility = if (label != null && installedPacks.size == 1) View.VISIBLE else View.GONE
     changeDirection.visibility = if (label != null && installedPacks.size > 1) View.VISIBLE else View.GONE
@@ -258,13 +267,29 @@ class HardenedActivity : ComponentActivity() {
     })
   }
 
+  private fun TranslationDirection.label(): String =
+    if (second == null) first.directionLabel(this@HardenedActivity)
+    else getString(R.string.hardened_pivot_direction, source.languageLabel(this@HardenedActivity),
+      target.languageLabel(this@HardenedActivity))
+
   private fun chooseDirection() {
-    val choices = installedPacks
-    val labels = choices.map { it.directionLabel(this) }.toTypedArray()
+    val sources = installedPacks.map(ModelPack::source).distinct().sortedBy { it.languageLabel(this) }
+    val labels = sources.map { it.languageLabel(this) }.toTypedArray()
+    android.app.AlertDialog.Builder(this)
+      .setTitle(R.string.hardened_choose_source)
+      .setSingleChoiceItems(labels, sources.indexOfFirst { it == session.direction?.source }) { dialog, index ->
+        dialog.dismiss()
+        chooseTarget(sources[index])
+      }.show().window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+  }
+
+  private fun chooseTarget(source: String) {
+    val choices = directionsFrom(source, installedPacks).sortedBy { it.label() }
+    val labels = choices.map { it.label() }.toTypedArray()
     android.app.AlertDialog.Builder(this)
       .setTitle(R.string.hardened_choose_direction)
-      .setSingleChoiceItems(labels, choices.indexOfFirst { it == session.pack }) { dialog, index ->
-        session.selectPack(choices[index])
+      .setSingleChoiceItems(labels, choices.indexOfFirst { it == session.direction }) { dialog, index ->
+        session.selectDirection(choices[index])
         dialog.dismiss()
       }.show().window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
   }
@@ -297,7 +322,9 @@ class HardenedActivity : ComponentActivity() {
         modelLoadFailed = true
       }
       modelRefresh = null
-      session.selectPack(session.pack?.takeIf { it in installedPacks } ?: installedPacks.firstOrNull())
+      val selected = session.direction?.takeIf { it.isInstalled(installedPacks) }
+        ?: installedPacks.firstOrNull()?.let { TranslationDirection(it) }
+      session.selectDirection(selected)
       render()
     }
     render()

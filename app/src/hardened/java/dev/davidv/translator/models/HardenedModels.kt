@@ -28,8 +28,17 @@ internal class HardenedModels(context: Context) {
     internal fun gatewaySelection(pack: ModelPack): ModelGenerationStore.Selection? =
         if (policy.resolve(pack.id) == pack) installed.selection(pack) else null
 
-    internal fun gatewayLease(selection: ModelGenerationStore.Selection, cancelled: () -> Boolean): ModelGenerationStore.Lease? =
-        installed.lease(selection, cancelled)
+    internal fun pivotSelections(first: ModelPack, second: ModelPack): List<ModelGenerationStore.Selection>? =
+        synchronized(ModelGenerationStore) {
+            val firstSelection = gatewaySelection(first) ?: return@synchronized null
+            val secondSelection = gatewaySelection(second) ?: return@synchronized null
+            listOf(firstSelection, secondSelection)
+        }
+
+    internal fun gatewayLeases(
+        selections: List<ModelGenerationStore.Selection>,
+        cancelled: () -> Boolean,
+    ): List<ModelGenerationStore.Lease>? = installed.leaseAll(selections, cancelled)
 
     fun activate(stage: QuarantinedPack, engine: String, commit: ((() -> Unit) -> Unit) = { it() },
         cancelled: () -> Boolean = { false }) =

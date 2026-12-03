@@ -6,6 +6,8 @@
 
 Collieglot is a fork of [Offline Translator](https://github.com/DavidVentura/offline-translator) for on-device text translation on Android. Open **Set up model** to search and download any of Offline Translator’s 121 direct translation directions. The APK contains no model files. Once a model is installed, you can use it offline in Collieglot and in compatible versions of Collie TrailBlazer after granting access.
 
+For a pair such as Spanish to German, download Spanish to English and English to German. Collieglot and compatible TrailBlazer versions can then translate through English on your device.
+
 See [model setup](docs/models/POLICY.md) for manual imports and [Collieglot releases](https://github.com/0cwa/Collieglot/releases) for release-specific capabilities.
 
 ## Get Collieglot
@@ -16,6 +18,8 @@ See [model setup](docs/models/POLICY.md) for manual imports and [Collieglot rele
 </p>
 
 Join the [Collieglot Matrix room](https://link.sable.moe/#/!WOjUHnJZbG2i9rCnA6yI41VyBa8P3Gq6DA56Jo-pgHg?via=worldethicaldataforum.org&via=matrix.org&via=worldethicaldata.org).
+
+The Collieglot APK uses package `org.collieglot.translator` and signing certificate SHA-256 `1bbe9d70013539dfa950f6042169b28c832cad61cd0dc547573cbdfe92c4ce25`.
 
 ## Upstream Offline Translator
 
@@ -28,13 +32,13 @@ Supports automatic language detection and transliteration for non-latin scripts.
 This project is hosted on [GitHub](https://github.com/DavidVentura/offline-translator) and mirrored to [Codeberg](https://codeberg.org/davidv/offline-translator).
 
 
-## How It Works
+### How It Works
 
 **Complete offline translation** - download language packs once, translate forever without internet.
 
 Language packs contain the full translation models, translation happens _on your device_, no requests are sent to external servers.
 
-## Upstream Offline Translator screenshots
+### Upstream Offline Translator screenshots
 
 [<img src="https://raw.githubusercontent.com/DavidVentura/offline-translator/master/fastlane/metadata/android/en-US/images/phoneScreenshots/03_transliteration.png" width="200px">](https://raw.githubusercontent.com/DavidVentura/offline-translator/master/fastlane/metadata/android/en-US/images/phoneScreenshots/03_transliteration.png)
 [<img src="https://raw.githubusercontent.com/DavidVentura/offline-translator/master/fastlane/metadata/android/en-US/images/phoneScreenshots/02_image_translation.png" width="200px">](https://raw.githubusercontent.com/DavidVentura/offline-translator/master/fastlane/metadata/android/en-US/images/phoneScreenshots/02_image_translation.png)
@@ -43,7 +47,7 @@ Language packs contain the full translation models, translation happens _on your
 
 https://github.com/user-attachments/assets/bf774a4f-3d58-49b7-b4e2-cb30eb395b39
 
-## Upstream Offline Translator languages
+### Upstream Offline Translator languages
 
 - Afrikaans
 - Albanian
@@ -108,7 +112,7 @@ https://github.com/user-attachments/assets/bf774a4f-3d58-49b7-b4e2-cb30eb395b39
 - Uyghur
 - Vietnamese
 
-## Tech
+### Tech
 
 - Translation models are Firefox' [translations models](https://github.com/mozilla/translations)
 - OCR models are [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)
@@ -121,7 +125,7 @@ https://github.com/user-attachments/assets/bf774a4f-3d58-49b7-b4e2-cb30eb395b39
   - Translation models: [slimt](https://github.com/jerinphilip/slimt)
   - Paddle OCR, TTS, document alignment: [MNN](https://github.com/alibaba/MNN/)
 
-## Features & How to Use
+### Features & How to Use
 
 | Feature | How to trigger |
 |---|---|
@@ -138,16 +142,16 @@ https://github.com/user-attachments/assets/bf774a4f-3d58-49b7-b4e2-cb30eb395b39
 This app exposes an API (see `ITranslationService.aidl`) that other apps can use to request translations.
 
 
-## Manual offline setup
+### Manual offline setup
 
 If you want to use this app on a device with no internet access, you can put the language files on `Documents/dev.davidv.translator`. Check
 `OFFLINE_SETUP.md` for details.
 
-### Verification info
+### Upstream signing certificate
 
 SHA-256 hash of signing certificate: `2B:38:06:E7:45:D8:09:01:8A:51:BE:58:D0:63:5F:FC:74:CC:97:33:43:94:07:AB:1E:D0:42:4A:4D:B3:E1:FB`
 
-## Funding
+### Funding
 
 <img src="https://nlnet.nl/logo/banner.svg" width="200px">
 
@@ -159,7 +163,7 @@ If you want, you can help pay for the CDN costs:
 
 <a href="https://liberapay.com/DavidV/donate"><img alt="Donate using Liberapay" src="https://liberapay.com/assets/widgets/donate.svg"></a>
 
-## Building
+### Building
 
 ```sh
 bash build.sh
@@ -167,7 +171,7 @@ bash build.sh
 
 will trigger a build in a docker container, matching the CI environment.
 
-## Releasing
+### Releasing
 
 - Bump `app/build.gradle.kts` versionName and versionCode
 - Create a changelog in `fastlane/metadata/android/en-US/changelogs` as `${versionCode*10+1}.txt` (and `+2`)
@@ -180,7 +184,7 @@ will trigger a build in a docker container, matching the CI environment.
 
 Each ABI gets a unique versionCode: `versionCode * 10 + abiOffset` (armv7=1, arm64=2, x86=3, x86\_64=4).
 
-## Signing APK
+### Signing APK
 ```sh
 bash sign-apk.sh keystore.jks keystorepass pass alias
 ```

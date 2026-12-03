@@ -2,6 +2,8 @@
 
 Open **Set up model**, search for a language or language pair, select the direction, and tap **Download model**. Each direction is installed separately. For example, German to English and English to German use different models. You can remove a model from the same screen.
 
+For a pair that uses English as an intermediate language, install both directions. For Spanish to German, install Spanish to English and English to German, then choose the direction labeled **via English**.
+
 If the Android device is already offline, find the direction under `packs` in the [model policy](../../app/src/hardened/assets/model-policy.json). Download each asset’s `url` on another device and transfer the compressed files unchanged. Select the direction in Collieglot and choose its files one at a time in the order shown. Models with separate source and target vocabularies require both files.
 
 ## Catalog and verification
