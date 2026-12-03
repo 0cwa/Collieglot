@@ -1,4 +1,4 @@
-FROM registry.gitlab.com/fdroid/fdroidserver@sha256:1ea8bef1820bff06c2974e31b4fc4c79c364cd24231b86e71fa4b926797e0dac
+FROM registry.gitlab.com/fdroid/fdroidserver@sha256:dee12d536b891127ee984a699ce6542486f652b740f9f8ed56a9fa5b9c8a2bf2
 
 ENV ANDROID_SDK_ROOT=/opt/android-sdk
 ENV ANDROID_NDK_VERSION=28.0.13004108
