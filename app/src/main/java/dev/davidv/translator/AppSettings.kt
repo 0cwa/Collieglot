@@ -37,6 +37,14 @@ enum class HttpServerBindMode(
   ALL_INTERFACES(R.string.settings_http_server_bind_all),
 }
 
+enum class ThemeMode(
+  @StringRes val labelRes: Int,
+) {
+  SYSTEM(R.string.theme_mode_system),
+  LIGHT(R.string.theme_mode_light),
+  DARK(R.string.theme_mode_dark),
+}
+
 data class AppSettings(
   val defaultTargetLanguageCode: String = "en",
   val defaultSourceLanguageCode: String? = null,
@@ -70,4 +78,6 @@ data class AppSettings(
   val httpServerEnabled: Boolean = false,
   val httpServerPort: Int = 5000,
   val httpServerBindMode: HttpServerBindMode = HttpServerBindMode.LOCALHOST,
+  val themeMode: ThemeMode = ThemeMode.SYSTEM,
+  val useDynamicColor: Boolean = false,
 )

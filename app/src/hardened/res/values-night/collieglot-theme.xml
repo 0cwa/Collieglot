@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="collieglot_surface">#24130D</color>
+    <color name="collieglot_surface">#1B110D</color>
     <color name="collieglot_on_surface">#FFF3DF</color>
     <color name="collieglot_on_surface_variant">#D8C3B2</color>
     <color name="collieglot_primary">#F2982B</color>
     <color name="collieglot_on_primary">#24130D</color>
-    <color name="collieglot_secondary_container">#2F4F3A</color>
-    <color name="collieglot_on_secondary_container">#E2EBCF</color>
+    <!-- Disabled primary button fill/text (used by collieglot_button_fill/text selectors). -->
+    <color name="collieglot_secondary_container">#3B2A22</color>
+    <color name="collieglot_on_secondary_container">#9F8A7B</color>
+    <!-- Enabled secondary sage button fill/text, visually distinct from disabled state. -->
+    <color name="collieglot_secondary_button_fill">#2F4F3A</color>
+    <color name="collieglot_secondary_button_text">#E2EBCF</color>
 </resources>

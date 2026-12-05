@@ -157,6 +157,18 @@ class SettingsManager(
       } else {
         defaults.assistantAction
       }
+    val themeModeName = prefs.getString("theme_mode", null)
+    val themeMode =
+      if (themeModeName != null) {
+        try {
+          ThemeMode.valueOf(themeModeName)
+        } catch (_: IllegalArgumentException) {
+          defaults.themeMode
+        }
+      } else {
+        defaults.themeMode
+      }
+    val useDynamicColor = prefs.getBoolean("use_dynamic_color", defaults.useDynamicColor)
 
     return AppSettings(
       defaultTargetLanguageCode = defaultTargetLanguageCode,
@@ -191,6 +203,8 @@ class SettingsManager(
       httpServerEnabled = httpServerEnabled,
       httpServerPort = httpServerPort,
       httpServerBindMode = httpServerBindMode,
+      themeMode = themeMode,
+      useDynamicColor = useDynamicColor,
     )
   }
 
@@ -317,6 +331,12 @@ class SettingsManager(
       }
       if (newSettings.httpServerBindMode != currentSettings.httpServerBindMode) {
         putString("http_server_bind_mode", newSettings.httpServerBindMode.name)
+      }
+      if (newSettings.themeMode != currentSettings.themeMode) {
+        putString("theme_mode", newSettings.themeMode.name)
+      }
+      if (newSettings.useDynamicColor != currentSettings.useDynamicColor) {
+        putBoolean("use_dynamic_color", newSettings.useDynamicColor)
       }
       apply()
     }

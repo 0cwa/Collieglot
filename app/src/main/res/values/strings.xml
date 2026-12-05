@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name" translatable="false">Translator</string>
+    <string name="app_name" translatable="false">Collieglot</string>
     <string name="stop">Stop</string>
     <string name="pause">Pause</string>
     <string name="resume">Resume</string>
@@ -18,17 +18,29 @@
     <!-- common -->
     <string name="common_ok">OK</string>
     <string name="common_cancel">Cancel</string>
+    <string name="common_back">Back</string>
+    <string name="common_not_now">Not now</string>
     <string name="common_done">Done</string>
     <string name="common_grant">Grant</string>
     <string name="common_manage">Manage</string>
 
     <!-- settings -->
     <string name="settings_title">Settings</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_mode_system">System</string>
+    <string name="theme_mode_light">Light</string>
+    <string name="theme_mode_dark">Dark</string>
+    <string name="settings_dynamic_color">Use wallpaper colors</string>
+    <string name="settings_dynamic_color_desc">Match your device wallpaper instead of the Collieglot palette.</string>
+    <string name="settings_font_preview_label">Preview</string>
+    <string name="settings_connected_apps">Connected apps</string>
+    <string name="settings_connected_apps_desc">Manage apps on this device allowed to request offline translations.</string>
     <string name="settings_languages">Languages</string>
     <string name="settings_language_packs">Language Packs</string>
     <string name="settings_general">General</string>
     <string name="settings_font_size">Font Size</string>
-    <string name="settings_font_sample">This is some example text</string>
+    <string name="settings_font_sample">The quick brown fox jumps over the lazy dog.</string>
     <string name="settings_tap_notification">Quick Translate notification</string>
     <string name="settings_tap_notification_desc">Persistent notification that opens the popup.</string>
     <string name="settings_web_translator">Web Translator</string>
@@ -37,7 +49,7 @@
     <string name="settings_tts_section">Text to speech</string>
     <string name="settings_tts_read_urls_hashtags">Read URLs and hashtags</string>
     <string name="settings_popup_settings">Popup</string>
-    <string name="settings_popup_desc">Popup shows up when selecting \'Translate\' from the text selection menu</string>
+    <string name="settings_popup_desc">Shows up when selecting \'Translate\' from the text selection menu in other apps.</string>
     <string name="settings_hide_input">Hide input</string>
     <string name="settings_popup_position">Popup position</string>
     <string name="settings_popup_size">Popup size: %1$d%%</string>
@@ -74,6 +86,7 @@
     <string name="settings_register_browser_desc">Offer to translate links from other apps.</string>
     <string name="settings_external_storage_perm_title">External Storage Permission</string>
     <string name="settings_about">About</string>
+    <string name="settings_about_collieglot_credit">Collieglot — based on Offline Translator</string>
     <string name="settings_version">Version %1$s</string>
     <string name="settings_no_languages_available">No languages available</string>
     <string name="settings_default_from">Default \'from\' language</string>
@@ -81,15 +94,31 @@
     <string name="settings_adblock_support">Ad blocking</string>
     <string name="settings_about_get_help">Get help / report issue</string>
     <string name="settings_logs_copied">App logs copied to clipboard</string>
-    <string name="settings_about_support">Support development</string>
+    <string name="settings_about_support">Support upstream development</string>
     <string name="settings_external_storage_perm_body">To store translation files in your Documents folder, this app needs access to manage all files.\nYou\'ll be taken to Settings where you can grant \'Allow access to manage all files\' permission.</string>
 
     <!-- language manager / setup / how-to -->
+    <string name="langmgr_title">Languages</string>
     <string name="langmgr_voices">Voices</string>
     <string name="voice_section_downloaded">DOWNLOADED</string>
     <string name="voice_section_available">AVAILABLE</string>
     <string name="langmgr_default">DEFAULT</string>
-    <string name="langmgr_filter">Filter languages</string>
+    <string name="langmgr_filter">Search languages</string>
+    <string name="langmgr_section_installed">Installed</string>
+    <string name="langmgr_section_available">Available</string>
+    <string name="langmgr_status_ready">Ready</string>
+    <string name="langmgr_status_partial">One direction installed</string>
+    <string name="langmgr_status_downloading">Downloading…</string>
+    <string name="langmgr_advanced_mode">Advanced</string>
+    <string name="langmgr_advanced_mode_desc">Manage individual directions, dictionaries, voices, and manual imports</string>
+    <string name="langmgr_direction_to_english">%1$s → English</string>
+    <string name="langmgr_direction_from_english">English → %1$s</string>
+    <string name="langmgr_download_language">Download</string>
+    <string name="langmgr_remove_language">Remove</string>
+    <string name="langmgr_remove_language_title">Remove %1$s?</string>
+    <string name="langmgr_remove_language_body">Remove downloaded models for %1$s from this device?</string>
+    <string name="langmgr_import_files">Import files</string>
+    <string name="langmgr_empty_search">No languages match \"%1$s\"</string>
     <string name="langmgr_ocr_upgrade_available">An improved text detection model is available.</string>
     <string name="langmgr_translation_upgrade_available">Better quality translations available for: %1$s</string>
     <string name="langmgr_tts_upgrade_available">Faster, smaller voices available for: %1$s</string>
@@ -99,7 +128,10 @@
     <string name="langmgr_repair_needed">Some downloaded features are missing files and won\'t work until repaired.</string>
     <string name="langmgr_repair_size">Repair %1$s</string>
     <string name="nolang_title">Language Setup</string>
-    <string name="nolang_prompt">Download language packs to start translating</string>
+    <string name="nolang_prompt">Download a language to start translating offline</string>
+    <string name="nolang_welcome_title">Welcome to Collieglot</string>
+    <string name="nolang_welcome_subtitle">Download a language to translate text, images, and documents completely offline.</string>
+    <string name="nolang_continue">Start translating</string>
     <string name="howto_title">How to use</string>
 
     <!-- image capture / voice / dictionary / language selector -->
@@ -115,10 +147,13 @@
     <string name="voice_label">Voice</string>
     <string name="voice_default">Default voice</string>
     <string name="langsel_auto">✨ Auto</string>
+    <string name="langsel_manage_languages">Manage languages…</string>
     <string name="dict_also_as">Also as:</string>
 
     <!-- camera / browser / screen translate -->
-    <string name="camera_permission_rationale">Camera permission is needed for live translate.</string>
+    <string name="camera_permission_rationale">Camera permission is needed to translate text live through your lens.</string>
+    <string name="camera_permission_allow">Allow camera</string>
+    <string name="camera_permission_back">Back</string>
     <string name="camera_need_ocr_models">You need to download the text-recognition models for this language</string>
     <string name="browser_page_language_missing">This page is in %1$s, which isn\'t installed</string>
     <string name="browser_no_source_language">No source language available. Install one from the main screen first, or set a default source language in settings.</string>
@@ -142,7 +177,7 @@
     <string name="tts_no_voice">No voice installed for %1$s</string>
     <string name="tts_synthesis_failed">Speech synthesis failed for %1$s</string>
     <string name="tts_synthesis_error">Speech synthesis failed for %1$s: %2$s</string>
-    <string name="tts_sample_fallback">This is a text-to-speech sample from Offline Translator.</string>
+    <string name="tts_sample_fallback">This is a text-to-speech sample from Collieglot.</string>
 
     <!-- translation -->
     <string name="translation_error">Translation error: %1$s</string>
@@ -199,6 +234,11 @@
     <string name="doc_notif_phase_images">Images %1$d/%2$d</string>
     <string name="doc_notif_phase_raster">Bitmap pages %1$d/%2$d</string>
     <string name="doc_notif_progress_percent" translatable="false">%1$d%%</string>
+    <string name="doc_phase_text">Text</string>
+    <string name="doc_phase_images">Images</string>
+    <string name="doc_phase_bitmap_pages">Bitmap pages</string>
+    <string name="doc_phase_count" translatable="false">%1$d/%2$d</string>
+    <string name="doc_open_chooser_title">Open translated document</string>
     <string name="doc_notif_channel_name">Document translation</string>
     <string name="doc_notif_channel_desc">Shows progress while translating documents</string>
     <string name="doc_progress_preparing">Preparing file</string>
@@ -242,9 +282,9 @@
     <string name="howto_copy_body">Select text on any app, then tap \"Translate\" in the copy toolbar to see the translation in a compact popup.</string>
     <string name="howto_section_in_app">Inside the app</string>
     <string name="howto_docs_title">Translate documents and images</string>
-    <string name="howto_docs_body">Open the Documents tab to translate images or EPUB, PDF, and TXT files.</string>
+    <string name="howto_docs_body">Tap the document button in the input card to translate images or EPUB, PDF, and TXT files.</string>
     <string name="howto_dict_title">Dictionary lookup</string>
-    <string name="howto_dict_body">Long-press any word, then hit \"Dictionary\" to see its definition. Alternatively, tap the dictionary button, then tap any word. Data sourced from Wiktionary.</string>
+    <string name="howto_dict_body">Long-press any word, then tap \"Dictionary\" to see its definition. Alternatively, tap the dictionary button, then tap any word. Data sourced from Wiktionary.</string>
     <string name="howto_alt_title">Choose alternative words</string>
     <string name="howto_alt_body">Tap the alternatives button, then tap on any word to replace it. The model may provide some alternatives, otherwise, you can fill in your own. The rest of the sentence re-translates to match.</string>
     <string name="howto_voice_title">Change voice or speed</string>
@@ -303,6 +343,11 @@
     <string name="a11y_back">Back</string>
     <string name="a11y_reverse_translation_direction">Reverse translation direction</string>
     <string name="a11y_settings">Settings</string>
+    <string name="a11y_expand_full_screen">Open full screen</string>
+    <string name="a11y_language_dropdown">Choose language</string>
+    <string name="a11y_japanese_ocr_auto">Japanese text orientation: automatic</string>
+    <string name="a11y_japanese_ocr_vertical">Japanese text orientation: vertical</string>
+    <string name="a11y_japanese_ocr_horizontal">Japanese text orientation: horizontal</string>
     <string name="a11y_close">Close</string>
     <string name="a11y_dictionary_status">Dictionary Status</string>
     <string name="a11y_dictionary_entry">Dictionary Entry</string>

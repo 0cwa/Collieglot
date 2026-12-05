@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2024 David V
+ * Copyright (C) 2026 Collieglot contributors
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -77,30 +78,31 @@ data class Dimens(
   val assetRowButtonSize: Dp,
 )
 
+// 4 dp spacing grid (4, 8, 12, 16, 20, 24 dp) with 48 dp minimum touch targets.
 private val RegularDimens =
   Dimens(
-    screenHorizontalPadding = 12.dp,
-    screenBottomPadding = 8.dp,
+    screenHorizontalPadding = 16.dp,
+    screenBottomPadding = 12.dp,
     sectionSpacing = 12.dp,
     cardPaddingStart = 20.dp,
-    cardPaddingEnd = 8.dp,
-    cardPaddingTop = 8.dp,
+    cardPaddingEnd = 12.dp,
+    cardPaddingTop = 12.dp,
     cardPaddingBottom = 12.dp,
-    cardHeaderMinHeight = 40.dp,
-    cardBodyPaddingTop = 4.dp,
-    cardBodyPaddingEnd = 12.dp,
-    toolButtonSize = 40.dp,
+    cardHeaderMinHeight = 48.dp,
+    cardBodyPaddingTop = 8.dp,
+    cardBodyPaddingEnd = 8.dp,
+    toolButtonSize = 48.dp,
     toolIconSize = 24.dp,
-    languageRowButtonSize = 36.dp,
-    languageTitleFontSize = 18.sp,
-    languageSelectorMaxWidth = 150.dp,
-    languageSelectorVerticalPadding = 8.dp,
+    languageRowButtonSize = 48.dp,
+    languageTitleFontSize = 16.sp,
+    languageSelectorMaxWidth = 160.dp,
+    languageSelectorVerticalPadding = 12.dp,
     setupHorizontalPadding = 16.dp,
-    assetListHorizontalPadding = 12.dp,
-    assetRowIndent = 28.dp,
-    assetStatusClusterWidth = 60.dp,
+    assetListHorizontalPadding = 16.dp,
+    assetRowIndent = 24.dp,
+    assetStatusClusterWidth = 64.dp,
     assetStatusIndicatorSpacing = 8.dp,
-    assetRowButtonSize = 32.dp,
+    assetRowButtonSize = 48.dp,
   )
 
 private val CompactDimens =

@@ -32,17 +32,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -145,14 +147,24 @@ fun DictionaryBottomSheet(
         modifier =
           Modifier
             .fillMaxWidth()
-            .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp)
-            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 8.dp,
+            .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.65f).dp)
+            .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 2.dp,
       ) {
-        Box(
+        Column(
           modifier = Modifier.fillMaxWidth(),
+          horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+          Box(
+            modifier =
+              Modifier
+                .padding(top = 12.dp, bottom = 4.dp)
+                .width(32.dp)
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.outlineVariant),
+          )
           AnimatedContent(
             targetState = Pair(dictionaryWord, selectedEntryIndex),
             transitionSpec = {
@@ -207,23 +219,20 @@ fun DictionaryEntry(
     modifier =
       Modifier
         .fillMaxWidth()
-        .padding(vertical = 16.dp, horizontal = 8.dp)
+        .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp)
         .verticalScroll(rememberScrollState())
         .semantics { contentDescription = dictionaryEntryDescription }
         .testTag("DictionaryEntry"),
   ) {
-    Box(
-      modifier =
-        Modifier
-          .fillMaxWidth(),
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       if (showBackButton) {
         IconButton(
           onClick = onBackPressed,
-          modifier =
-            Modifier
-              .align(Alignment.CenterStart)
-              .size(24.dp),
+          modifier = Modifier.size(48.dp),
         ) {
           Icon(
             painterResource(id = R.drawable.arrow_back),
@@ -233,49 +242,27 @@ fun DictionaryEntry(
         }
       }
 
-      Row(
-        modifier =
-          Modifier
-            .padding(start = if (showBackButton) 32.dp else 0.dp),
-      ) {
-        Text(
-          dictionaryWord.word,
-          style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-        )
+      Text(
+        dictionaryWord.word,
+        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+        modifier = Modifier.weight(1f),
+      )
 
-        Spacer(Modifier.weight(1f))
-        if (dictionaryWord.wordTag == WordTag.BOTH) {
-          Row(
-            modifier = Modifier.alignByBaseline(),
-          ) {
-            Text(
-              dictionaryLookupLanguage.code,
-              style =
-                MaterialTheme.typography.titleMedium.copy(
-                  fontWeight = if (selectedEntryIndex == 0) FontWeight.Bold else FontWeight.Normal,
-                ),
-              modifier =
-                Modifier
-                  .padding(4.dp)
-                  .clickable { onEntryIndexChanged(0) },
-            )
-            Text(
-              "|",
-              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Normal),
-              modifier = Modifier.padding(4.dp),
-            )
-            Text(
-              ENGLISH_LANGUAGE_CODE,
-              style =
-                MaterialTheme.typography.titleMedium.copy(
-                  fontWeight = if (selectedEntryIndex == 1) FontWeight.Bold else FontWeight.Normal,
-                ),
-              modifier =
-                Modifier
-                  .padding(4.dp)
-                  .clickable { onEntryIndexChanged(1) },
-            )
-          }
+      if (dictionaryWord.wordTag == WordTag.BOTH) {
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          FilterChip(
+            selected = selectedEntryIndex == 0,
+            onClick = { onEntryIndexChanged(0) },
+            label = { Text(dictionaryLookupLanguage.code.uppercase()) },
+          )
+          FilterChip(
+            selected = selectedEntryIndex == 1,
+            onClick = { onEntryIndexChanged(1) },
+            label = { Text(ENGLISH_LANGUAGE_CODE.uppercase()) },
+          )
         }
       }
     }

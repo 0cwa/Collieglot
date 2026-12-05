@@ -37,9 +37,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -54,11 +56,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +78,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -87,6 +95,7 @@ import dev.davidv.translator.R
 import dev.davidv.translator.ReadonlyModalOutputAlignment
 import dev.davidv.translator.ReadonlyPopupSize
 import dev.davidv.translator.Script
+import dev.davidv.translator.ThemeMode
 import dev.davidv.translator.accessibilityOverlay.isAccessibilityServiceOffered
 import dev.davidv.translator.accessibilityOverlay.setAccessibilityServiceOffered
 import dev.davidv.translator.inFlightProgress
@@ -164,13 +173,13 @@ private fun HttpServerCard(
   ) {
     Column(
       modifier = Modifier.padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Text(
         text = stringResource(R.string.settings_http_server_title),
-        style = MaterialTheme.typography.headlineSmall,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(bottom = 8.dp),
       )
 
       // Commit the port after a pause so per-keystroke edits don't rebind the
@@ -253,10 +262,17 @@ fun SettingsScreen(
   onCancelAdblockDownload: () -> Unit,
   onDeleteAdblockSupport: () -> Unit,
   onHowToUse: () -> Unit,
+  onBack: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current
   var showPermissionDialog by remember { mutableStateOf(false) }
   var accessibilityServiceOffered by remember { mutableStateOf(isAccessibilityServiceOffered(context)) }
+  val providerAccessIntent =
+    remember(context) {
+      Intent()
+        .setClassName(context, PROVIDER_ACCESS_ACTIVITY_CLASS)
+        .takeIf { it.resolveActivity(context.packageManager) != null }
+    }
 
   val permissionLauncher =
     rememberLauncherForActivityResult(
@@ -296,6 +312,23 @@ fun SettingsScreen(
     topBar = {
       TopAppBar(
         title = { Text(stringResource(R.string.settings_title)) },
+        colors =
+          TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+          ),
+        navigationIcon = {
+          if (onBack != null) {
+            IconButton(
+              onClick = onBack,
+              modifier = Modifier.size(48.dp),
+            ) {
+              Icon(
+                painter = painterResource(id = R.drawable.arrow_back),
+                contentDescription = stringResource(R.string.a11y_back),
+              )
+            }
+          }
+        },
       )
     },
   ) { paddingValues ->
@@ -314,11 +347,12 @@ fun SettingsScreen(
       ) {
         Column(
           modifier = Modifier.padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(4.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           Text(
             text = stringResource(R.string.settings_languages),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary,
           )
 
@@ -337,8 +371,108 @@ fun SettingsScreen(
 
             TextButton(
               onClick = onManageLanguages,
+              modifier = Modifier.heightIn(min = 48.dp),
             ) {
               Text(stringResource(R.string.common_manage))
+            }
+          }
+        }
+      }
+
+      // Appearance Section
+      AppCard(
+        modifier = Modifier.fillMaxWidth().testTag("export-section:Appearance"),
+      ) {
+        Column(
+          modifier = Modifier.padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Text(
+            text = stringResource(R.string.settings_appearance),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+          )
+
+          Text(
+            text = stringResource(R.string.settings_theme),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+
+          SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            ThemeMode.entries.forEachIndexed { index, mode ->
+              SegmentedButton(
+                selected = settings.themeMode == mode,
+                onClick = { onSettingsChange { it.copy(themeMode = mode) } },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = ThemeMode.entries.size),
+                label = { Text(stringResource(mode.labelRes)) },
+              )
+            }
+          }
+
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                  text = stringResource(R.string.settings_dynamic_color),
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = stringResource(R.string.settings_dynamic_color_desc),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = settings.useDynamicColor,
+                onCheckedChange = { enabled ->
+                  onSettingsChange { it.copy(useDynamicColor = enabled) }
+                },
+              )
+            }
+          }
+        }
+      }
+
+      if (providerAccessIntent != null) {
+        AppCard(
+          modifier = Modifier.fillMaxWidth().testTag("export-section:Connected apps"),
+        ) {
+          Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Text(
+              text = stringResource(R.string.settings_connected_apps),
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.primary,
+            )
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = stringResource(R.string.settings_connected_apps_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+              )
+
+              TextButton(
+                onClick = { context.startActivity(providerAccessIntent) },
+                modifier = Modifier.heightIn(min = 48.dp),
+              ) {
+                Text(stringResource(R.string.common_manage))
+              }
             }
           }
         }
@@ -350,11 +484,12 @@ fun SettingsScreen(
       ) {
         Column(
           modifier = Modifier.padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           Text(
             text = stringResource(R.string.settings_general),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary,
           )
 
@@ -382,38 +517,42 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurface,
           )
 
-          var showExampleText by remember { mutableStateOf(false) }
-
           Slider(
             value = settings.fontFactor,
             onValueChange = { value ->
               onSettingsChange { it.copy(fontFactor = value) }
-              showExampleText = true
             },
             valueRange = 1.0f..3.0f,
             steps = 3,
             modifier = Modifier.fillMaxWidth(),
           )
 
-          LaunchedEffect(settings.fontFactor) {
-            if (showExampleText) {
-              delay(1500)
-              showExampleText = false
+          Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+          ) {
+            Column(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Text(
+                text = stringResource(R.string.settings_font_preview_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Text(
+                text = stringResource(R.string.settings_font_sample),
+                style =
+                  MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = (MaterialTheme.typography.bodyLarge.fontSize * settings.fontFactor),
+                    lineHeight = (MaterialTheme.typography.bodyLarge.lineHeight * settings.fontFactor),
+                  ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+              )
             }
-          }
-
-          if (showExampleText) {
-            Text(
-              text = stringResource(R.string.settings_font_sample),
-              style =
-                MaterialTheme.typography.bodyLarge.copy(
-                  fontSize = (MaterialTheme.typography.bodyLarge.fontSize * settings.fontFactor),
-                  lineHeight = (MaterialTheme.typography.bodyLarge.lineHeight * settings.fontFactor),
-                ),
-              color = MaterialTheme.colorScheme.onSurface,
-              maxLines = 1,
-              overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
           }
 
           Row(
@@ -463,11 +602,12 @@ fun SettingsScreen(
       ) {
         Column(
           modifier = Modifier.padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           Text(
             text = stringResource(R.string.settings_web_translator),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary,
           )
 
@@ -514,11 +654,12 @@ fun SettingsScreen(
       ) {
         Column(
           modifier = Modifier.padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           Text(
             text = stringResource(R.string.settings_tts_section),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary,
           )
 
@@ -548,11 +689,12 @@ fun SettingsScreen(
       ) {
         Column(
           modifier = Modifier.padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           Text(
             text = stringResource(R.string.settings_popup_settings),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary,
           )
 
@@ -654,11 +796,12 @@ fun SettingsScreen(
       ) {
         Column(
           modifier = Modifier.padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           Text(
             text = stringResource(R.string.settings_screen_translation),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary,
           )
 
@@ -778,11 +921,12 @@ fun SettingsScreen(
       ) {
         Column(
           modifier = Modifier.padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           Text(
             text = stringResource(R.string.settings_ocr),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary,
           )
 
@@ -871,20 +1015,22 @@ fun SettingsScreen(
       ) {
         Column(
           modifier = Modifier.padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           // Clickable header
           Row(
             modifier =
               Modifier
                 .fillMaxWidth()
+                .heightIn(min = 48.dp)
                 .clickable { advancedExpanded = !advancedExpanded },
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
               text = stringResource(R.string.settings_advanced),
-              style = MaterialTheme.typography.headlineSmall,
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.SemiBold,
               color = MaterialTheme.colorScheme.primary,
             )
 
@@ -1212,7 +1358,7 @@ fun SettingsScreen(
           clipboard.setPrimaryClip(ClipData.newPlainText("App logs", captureAppLogs()))
           Toast.makeText(context, context.getString(R.string.settings_logs_copied), Toast.LENGTH_SHORT).show()
           context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/DavidVentura/offline-translator/issues")),
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/0cwa/collieglot/issues")),
           )
         },
         onSupport = {
@@ -1251,7 +1397,7 @@ fun SettingsScreen(
             showPermissionDialog = false
           },
         ) {
-          Text(stringResource(R.string.common_cancel))
+          Text(stringResource(R.string.common_not_now))
         }
       },
     )
@@ -1278,7 +1424,8 @@ private fun AboutCard(
     Column(modifier = Modifier.padding(vertical = 16.dp)) {
       Text(
         text = stringResource(R.string.settings_about),
-        style = MaterialTheme.typography.headlineSmall,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
       )
@@ -1288,11 +1435,18 @@ private fun AboutCard(
       AboutNavRow(label = stringResource(R.string.settings_about_support), iconRes = R.drawable.heart, onClick = onSupport)
 
       Text(
+        text = stringResource(R.string.settings_about_collieglot_credit),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+      )
+      Text(
         text = stringResource(R.string.settings_version, versionName),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
       )
     }
   }
@@ -1308,6 +1462,7 @@ private fun AboutNavRow(
     modifier =
       Modifier
         .fillMaxWidth()
+        .heightIn(min = 48.dp)
         .clickable(onClick = onClick)
         .padding(horizontal = 16.dp, vertical = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -1388,7 +1543,7 @@ private fun SupportActionButton(
   if (inFlightProgress != null) {
     Box(
       contentAlignment = Alignment.Center,
-      modifier = Modifier.size(40.dp),
+      modifier = Modifier.size(48.dp),
     ) {
       val animatedProgress by animateFloatAsState(
         targetValue = inFlightProgress,
@@ -1397,11 +1552,11 @@ private fun SupportActionButton(
       )
       CircularProgressIndicator(
         progress = { animatedProgress },
-        modifier = Modifier.size(32.dp),
+        modifier = Modifier.size(36.dp),
       )
       IconButton(
         onClick = onCancel,
-        modifier = Modifier.size(32.dp),
+        modifier = Modifier.size(48.dp),
       ) {
         Icon(
           painter = painterResource(id = R.drawable.cancel),
@@ -1414,7 +1569,7 @@ private fun SupportActionButton(
 
   IconButton(
     onClick = if (installed) onDelete else onDownload,
-    modifier = Modifier.size(40.dp),
+    modifier = Modifier.size(48.dp),
   ) {
     Icon(
       painter =
@@ -1481,6 +1636,7 @@ private fun openAssistantSettings(context: Context) {
 }
 
 private const val ASSISTANT_SETTING = "assistant"
+private const val PROVIDER_ACCESS_ACTIVITY_CLASS = "dev.davidv.translator.ipc.ProviderAccessActivity"
 
 private fun previewLanguage(
   code: String,

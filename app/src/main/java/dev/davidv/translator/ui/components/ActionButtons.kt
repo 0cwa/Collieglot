@@ -61,6 +61,7 @@ import dev.davidv.translator.browser.BrowserActivity
 import dev.davidv.translator.isSupportedDocumentUrl
 import dev.davidv.translator.isWebUrl
 import dev.davidv.translator.ui.theme.AppLayout
+import dev.davidv.translator.ui.theme.LayoutDensity
 
 @Composable
 fun ShareImage(onMessage: (TranslatorMessage) -> Unit) {
@@ -77,15 +78,15 @@ fun JapaneseOcrModeToggle(
   readingOrder: ReadingOrder?,
   onMessage: (TranslatorMessage) -> Unit,
 ) {
-  val (iconRes, description) =
+  val (iconRes, descriptionRes) =
     when (readingOrder) {
-      null -> R.drawable.text_rotation_auto to "Japanese OCR auto mode"
-      ReadingOrder.TOP_TO_BOTTOM_RIGHT_TO_LEFT -> R.drawable.text_rotate_vertical to "Japanese OCR vertical mode"
-      ReadingOrder.LEFT_TO_RIGHT -> R.drawable.text_rotation_none to "Japanese OCR horizontal mode"
+      null -> R.drawable.text_rotation_auto to R.string.a11y_japanese_ocr_auto
+      ReadingOrder.TOP_TO_BOTTOM_RIGHT_TO_LEFT -> R.drawable.text_rotate_vertical to R.string.a11y_japanese_ocr_vertical
+      ReadingOrder.LEFT_TO_RIGHT -> R.drawable.text_rotation_none to R.string.a11y_japanese_ocr_horizontal
     }
   ActionPillButton(
     iconRes = iconRes,
-    contentDescription = description,
+    contentDescription = stringResource(descriptionRes),
     showBackdrop = true,
     onClick = { onMessage(TranslatorMessage.ToggleJapaneseOcrMode) },
   )
@@ -222,6 +223,7 @@ fun ActionPillButton(
   enabled: Boolean = true,
   onClick: () -> Unit,
 ) {
+  val buttonSize = if (AppLayout.density == LayoutDensity.Regular) 48.dp else 36.dp
   if (showBackdrop) {
     Surface(
       modifier = modifier,
@@ -231,7 +233,7 @@ fun ActionPillButton(
       IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.size(36.dp),
+        modifier = Modifier.size(buttonSize),
       ) {
         Icon(
           painterResource(id = iconRes),
@@ -244,7 +246,7 @@ fun ActionPillButton(
     IconButton(
       onClick = onClick,
       enabled = enabled,
-      modifier = modifier.size(36.dp),
+      modifier = modifier.size(buttonSize),
     ) {
       Icon(
         painterResource(id = iconRes),

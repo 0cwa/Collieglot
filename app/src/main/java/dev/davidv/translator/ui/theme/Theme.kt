@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2024 David V
+ * Copyright (C) 2026 Collieglot contributors
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -26,28 +27,98 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import dev.davidv.translator.ThemeMode
 
 private val DarkColorScheme =
   darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80,
+    primary = CollieDarkPrimary,
+    onPrimary = CollieDarkOnPrimary,
+    primaryContainer = CollieDarkPrimaryContainer,
+    onPrimaryContainer = CollieDarkOnPrimaryContainer,
+    secondary = CollieDarkSecondary,
+    onSecondary = CollieDarkOnSecondary,
+    secondaryContainer = CollieDarkSecondaryContainer,
+    onSecondaryContainer = CollieDarkOnSecondaryContainer,
+    tertiary = CollieDarkTertiary,
+    onTertiary = CollieDarkOnTertiary,
+    tertiaryContainer = CollieDarkTertiaryContainer,
+    onTertiaryContainer = CollieDarkOnTertiaryContainer,
+    background = CollieDarkBackground,
+    onBackground = CollieDarkOnBackground,
+    surface = CollieDarkSurface,
+    onSurface = CollieDarkOnSurface,
+    surfaceVariant = CollieDarkSurfaceVariant,
+    onSurfaceVariant = CollieDarkOnSurfaceVariant,
+    surfaceContainerLowest = CollieDarkSurfaceContainerLowest,
+    surfaceContainerLow = CollieDarkSurfaceContainerLow,
+    surfaceContainer = CollieDarkSurfaceContainer,
+    surfaceContainerHigh = CollieDarkSurfaceContainerHigh,
+    surfaceContainerHighest = CollieDarkSurfaceContainerHighest,
+    outline = CollieDarkOutline,
+    outlineVariant = CollieDarkOutlineVariant,
+    error = CollieDarkError,
+    onError = CollieDarkOnError,
+    errorContainer = CollieDarkErrorContainer,
+    onErrorContainer = CollieDarkOnErrorContainer,
+    inverseSurface = CollieDarkInverseSurface,
+    inverseOnSurface = CollieDarkInverseOnSurface,
+    inversePrimary = CollieDarkInversePrimary,
   )
 
 private val LightColorScheme =
   lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40,
+    primary = CollieLightPrimary,
+    onPrimary = CollieLightOnPrimary,
+    primaryContainer = CollieLightPrimaryContainer,
+    onPrimaryContainer = CollieLightOnPrimaryContainer,
+    secondary = CollieLightSecondary,
+    onSecondary = CollieLightOnSecondary,
+    secondaryContainer = CollieLightSecondaryContainer,
+    onSecondaryContainer = CollieLightOnSecondaryContainer,
+    tertiary = CollieLightTertiary,
+    onTertiary = CollieLightOnTertiary,
+    tertiaryContainer = CollieLightTertiaryContainer,
+    onTertiaryContainer = CollieLightOnTertiaryContainer,
+    background = CollieLightBackground,
+    onBackground = CollieLightOnBackground,
+    surface = CollieLightSurface,
+    onSurface = CollieLightOnSurface,
+    surfaceVariant = CollieLightSurfaceVariant,
+    onSurfaceVariant = CollieLightOnSurfaceVariant,
+    surfaceContainerLowest = CollieLightSurfaceContainerLowest,
+    surfaceContainerLow = CollieLightSurfaceContainerLow,
+    surfaceContainer = CollieLightSurfaceContainer,
+    surfaceContainerHigh = CollieLightSurfaceContainerHigh,
+    surfaceContainerHighest = CollieLightSurfaceContainerHighest,
+    outline = CollieLightOutline,
+    outlineVariant = CollieLightOutlineVariant,
+    error = CollieLightError,
+    onError = CollieLightOnError,
+    errorContainer = CollieLightErrorContainer,
+    onErrorContainer = CollieLightOnErrorContainer,
+    inverseSurface = CollieLightInverseSurface,
+    inverseOnSurface = CollieLightInverseOnSurface,
+    inversePrimary = CollieLightInversePrimary,
   )
+
+val LocalIsDarkTheme = staticCompositionLocalOf { false }
+
+@Composable
+fun resolveDarkTheme(themeMode: ThemeMode): Boolean =
+  when (themeMode) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+  }
 
 @Composable
 fun TranslatorTheme(
   darkTheme: Boolean = isSystemInDarkTheme(),
-  // Dynamic color is available on Android 12+
-  dynamicColor: Boolean = true,
+  // Collieglot's warm brand palette is the default; Material You wallpaper colors are opt-in on Android 12+.
+  dynamicColor: Boolean = false,
   content: @Composable () -> Unit,
 ) {
   val colorScheme =
@@ -64,7 +135,10 @@ fun TranslatorTheme(
   val configuration = LocalConfiguration.current
   val layoutDensity = layoutDensityFor(configuration.screenWidthDp)
 
-  CompositionLocalProvider(LocalLayoutDensity provides layoutDensity) {
+  CompositionLocalProvider(
+    LocalLayoutDensity provides layoutDensity,
+    LocalIsDarkTheme provides darkTheme,
+  ) {
     MaterialTheme(
       colorScheme = colorScheme,
       typography = Typography,
