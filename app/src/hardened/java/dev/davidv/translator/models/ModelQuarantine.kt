@@ -39,10 +39,20 @@ internal class ModelQuarantine(private val root: File, private val cancelled: ()
     private val usableSpace: (File) -> Long = { it.usableSpace },
     private val now: () -> Long = System::nanoTime,
     private val remove: (File) -> Boolean = { deletePrivateTree(it); true }) {
-    fun acquire(policy: ModelPolicy, packId: String, source: ModelSource, representation: ModelRepresentation = ModelRepresentation.WIRE): QuarantinedPack {
+    fun acquire(
+        policy: ModelPolicy,
+        packId: String,
+        source: ModelSource,
+        representation: ModelRepresentation = ModelRepresentation.WIRE,
+        onProgress: ((bytesRead: Long, totalBytes: Long) -> Unit)? = null,
+    ): QuarantinedPack {
         val pack = policy.resolve(packId)
         QuarantineStartup.prepare(root)
         val total = pack.assets.fold(0L) { sum, asset -> checkedAdd(sum, checkedAdd(asset.wire.length, asset.installed.length)) }
+        val totalProgressBytes = pack.assets.fold(0L) { sum, asset ->
+            checkedAdd(sum, if (representation == ModelRepresentation.INSTALLED_LEGACY) asset.installed.length else asset.wire.length)
+        }
+        var completedProgressBytes = 0L
         val margin = maxOf(16L * 1024 * 1024, total / 5 + if (total % 5 == 0L) 0 else 1)
         if (usableSpace(root) < checkedAdd(total, margin)) throw IOException("insufficient private storage")
         var marker: File
@@ -53,12 +63,26 @@ internal class ModelQuarantine(private val root: File, private val cancelled: ()
                 checkCancelled()
                 val deadline = now() + deadlineMillis(asset.wire.length) * 1_000_000L
                 if (representation == ModelRepresentation.INSTALLED_LEGACY) {
-                    source.open(asset, deadline).use { input -> File(marker, asset.role).outputStream().use { copyChecked(input, it, asset.installed, deadline) } }
+                    source.open(asset, deadline).use { input ->
+                        File(marker, asset.role).outputStream().use { output ->
+                            copyChecked(input, output, asset.installed, deadline) { count ->
+                                onProgress?.invoke(completedProgressBytes + count, totalProgressBytes)
+                            }
+                        }
+                    }
+                    completedProgressBytes += asset.installed.length
                     checkDeadline(deadline)
                     continue
                 }
                 val wire = File(marker, asset.role + ".wire")
-                source.open(asset, deadline).use { input -> wire.outputStream().use { copyChecked(input, it, asset.wire, deadline) } }
+                source.open(asset, deadline).use { input ->
+                    wire.outputStream().use { output ->
+                        copyChecked(input, output, asset.wire, deadline) { count ->
+                            onProgress?.invoke(completedProgressBytes + count, totalProgressBytes)
+                        }
+                    }
+                }
+                completedProgressBytes += asset.wire.length
                 checkDeadline(deadline)
                 val output = File(marker, asset.role)
                 wire.inputStream().use { input ->
@@ -85,7 +109,13 @@ internal class ModelQuarantine(private val root: File, private val cancelled: ()
         if (now() >= deadline) throw IOException("model acquisition deadline exceeded")
     }
     private fun checkCancelled() { if (cancelled() || Thread.currentThread().isInterrupted) throw CancellationException("model acquisition cancelled") }
-    private fun copyChecked(input: InputStream, output: java.io.OutputStream, commitment: ModelCommitment, deadline: Long) {
+    private fun copyChecked(
+        input: InputStream,
+        output: java.io.OutputStream,
+        commitment: ModelCommitment,
+        deadline: Long,
+        onBytes: ((Long) -> Unit)? = null,
+    ) {
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(65536); var count = 0L
         while (true) {
@@ -98,6 +128,7 @@ internal class ModelQuarantine(private val root: File, private val cancelled: ()
             count += n
             if (count > commitment.length) throw IOException("model length exceeded")
             digest.update(buffer, 0, n); output.write(buffer, 0, n)
+            onBytes?.invoke(count)
         }
         checkCancelled()
         if (now() >= deadline || count != commitment.length || digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) } != commitment.sha256)

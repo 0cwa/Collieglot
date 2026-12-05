@@ -71,6 +71,13 @@ internal class InstalledModelPacks(private val privateRoot: File, private val po
 
     fun remove(pack: ModelPack) = ModelGenerationStore.remove(root(pack))
 
+    internal fun activeGenerationDir(pack: ModelPack): File? {
+        val selected = selection(pack) ?: return null
+        val packRoot = root(pack)
+        if (!ModelGenerationStore.hasReadableGeneration(packRoot, selected, pack)) return null
+        return File(packRoot, selected.generation)
+    }
+
     private fun root(pack: ModelPack) = File(privateRoot,
         if (pack.id == LEGACY_PACK) "model-generations" else "model-generations-${pack.id}")
 

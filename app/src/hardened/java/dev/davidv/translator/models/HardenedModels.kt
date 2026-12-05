@@ -1,6 +1,9 @@
 package dev.davidv.translator.models
 
 import android.content.Context
+import dev.davidv.translator.ipc.TranslationProviderService
+import java.io.File
+import java.util.concurrent.CancellationException
 
 // Linux UAPI asm-generic/fcntl.h uses 02000000 on every supported Android ABI.
 // OsConstants exposes this flag only from API 27, but open(2) supports it on our minimum API.
@@ -20,9 +23,18 @@ internal class HardenedModels(context: Context) {
     private val installed by lazy { InstalledModelPacks(privateRoot, policy) }
 
     fun approvedPacks(): List<ModelPack> = policy.approvedPacks()
+    fun bundles(): List<LanguageBundle> = LanguageBundle.groupApprovedPacks(approvedPacks())
+    fun bundleForLanguage(languageTag: String): LanguageBundle? =
+        LanguageBundle.forLanguage(approvedPacks(), languageTag)
+
     fun installedPacks(): List<ModelPack> {
         installed.initialize()
         return installed.installed()
+    }
+
+    internal fun activeGenerationDir(pack: ModelPack): File? {
+        installed.initialize()
+        return installed.activeGenerationDir(pack)
     }
 
     internal fun gatewaySelection(pack: ModelPack): ModelGenerationStore.Selection? =
@@ -41,36 +53,118 @@ internal class HardenedModels(context: Context) {
     ): List<ModelGenerationStore.Lease>? = installed.leaseAll(selections, cancelled)
 
     fun activate(stage: QuarantinedPack, engine: String, commit: ((() -> Unit) -> Unit) = { it() },
-        cancelled: () -> Boolean = { false }) =
+        cancelled: () -> Boolean = { false }) {
         installed.activate(stage, engine, commit, cancelled)
-    fun remove(packId: String) = installed.remove(policy.resolve(packId))
-    companion object {
-        private val gate = AcquisitionGate()
+        notifyStoreChanged()
     }
 
-    private fun acquire(packId: String, source: ((() -> Boolean) -> ModelSource), representation: ModelRepresentation, cancelled: () -> Boolean): QuarantinedPack {
-        val pack = policy.resolve(packId)
-        val timeout = pack.assets.fold(0L) { total, asset -> total + deadlineMillis(asset.wire.length) }
-        return gate.run(timeout, cancelled) { stopped ->
-            ModelQuarantine(java.io.File(privateRoot, "model-quarantine"), stopped)
-                .acquire(policy, packId, source(stopped), representation)
+    fun remove(packId: String) {
+        installed.remove(policy.resolve(packId))
+        notifyStoreChanged()
+    }
+
+    /** Downloads and activates [packs] sequentially, reporting combined wire progress. */
+    fun downloadAndActivate(
+        packs: List<ModelPack>,
+        cancelled: () -> Boolean = { false },
+        onProgress: ((bytesRead: Long, totalBytes: Long) -> Unit)? = null,
+    ) {
+        if (packs.isEmpty()) return
+        val totalWireBytes = packs.sumOf { pack -> pack.assets.sumOf { it.wire.length } }
+        var completedWireBytes = 0L
+        for (pack in packs) {
+            if (cancelled() || Thread.currentThread().isInterrupted) {
+                throw CancellationException("model acquisition cancelled")
+            }
+            val packWireBytes = pack.assets.sumOf { it.wire.length }
+            download(pack.id, cancelled) { bytesRead, _ ->
+                onProgress?.invoke(completedWireBytes + bytesRead, totalWireBytes)
+            }.use { stage ->
+                activate(stage, pack.engine, cancelled = cancelled)
+            }
+            completedWireBytes += packWireBytes
+            onProgress?.invoke(completedWireBytes, totalWireBytes)
+            TranslationProviderService.installedModelsChanged()
         }
     }
 
-    fun download(packId: String, cancelled: () -> Boolean = { false }): QuarantinedPack =
-        acquire(packId, { HttpsModelSource(it) }, ModelRepresentation.WIRE, cancelled)
+    /** Removes a single approved pack and notifies IPC listeners. */
+    fun removePack(packId: String) {
+        remove(packId)
+        TranslationProviderService.installedModelsChanged()
+    }
+
+    /** Removes all packs for [languageTag] and notifies IPC listeners if any were removed. */
+    fun removeLanguage(languageTag: String) {
+        val bundle = bundleForLanguage(languageTag) ?: return
+        val installedIds = installedPacks().map { it.id }.toSet()
+        var removedAny = false
+        for (pack in bundle.allPacks) {
+            if (pack.id in installedIds || gatewaySelection(pack) != null) {
+                remove(pack.id)
+                removedAny = true
+            }
+        }
+        if (removedAny) {
+            TranslationProviderService.installedModelsChanged()
+        }
+    }
+
+    companion object {
+        private val gate = AcquisitionGate()
+        @Volatile internal var onStoreChanged: (() -> Unit)? = null
+        private val suppressNotifications = ThreadLocal<Boolean>()
+
+        internal inline fun <T> withoutStoreChangedNotification(block: () -> T): T {
+            val previous = suppressNotifications.get() == true
+            suppressNotifications.set(true)
+            return try {
+                block()
+            } finally {
+                if (previous) suppressNotifications.set(true) else suppressNotifications.remove()
+            }
+        }
+
+        private fun notifyStoreChanged() {
+            if (suppressNotifications.get() != true) {
+                onStoreChanged?.invoke()
+            }
+        }
+    }
+
+    private fun acquire(
+        packId: String,
+        source: ((() -> Boolean) -> ModelSource),
+        representation: ModelRepresentation,
+        cancelled: () -> Boolean,
+        onProgress: ((bytesRead: Long, totalBytes: Long) -> Unit)? = null,
+    ): QuarantinedPack {
+        val pack = policy.resolve(packId)
+        val timeout = pack.assets.fold(0L) { total, asset -> total + deadlineMillis(asset.wire.length) }
+        return gate.run(timeout, cancelled) { stopped ->
+            ModelQuarantine(File(privateRoot, "model-quarantine"), stopped)
+                .acquire(policy, packId, source(stopped), representation, onProgress)
+        }
+    }
+
+    fun download(
+        packId: String,
+        cancelled: () -> Boolean = { false },
+        onProgress: ((bytesRead: Long, totalBytes: Long) -> Unit)? = null,
+    ): QuarantinedPack =
+        acquire(packId, { HttpsModelSource(it) }, ModelRepresentation.WIRE, cancelled, onProgress)
 
     /** Files must be locally owned, regular files. The bytes must match the approved wire representation. */
-    fun importWire(packId: String, files: Map<String, java.io.File>, cancelled: () -> Boolean = { false }): QuarantinedPack =
+    fun importWire(packId: String, files: Map<String, File>, cancelled: () -> Boolean = { false }): QuarantinedPack =
         acquire(packId, { localFiles(files) }, ModelRepresentation.WIRE, cancelled)
 
     /** A legacy file is accepted only as the exact approved decoded representation for its role. */
-    fun copyLegacy(packId: String, files: Map<String, java.io.File>, cancelled: () -> Boolean = { false }): QuarantinedPack =
+    fun copyLegacy(packId: String, files: Map<String, File>, cancelled: () -> Boolean = { false }): QuarantinedPack =
         acquire(packId, { localFiles(files) }, ModelRepresentation.INSTALLED_LEGACY, cancelled)
 
-    private fun localFiles(files: Map<String, java.io.File>) = ModelSource { asset, _ ->
+    private fun localFiles(files: Map<String, File>) = ModelSource { asset, _ ->
         val file = files[asset.role] ?: throw java.io.IOException("missing source for approved role")
-        val sourceRoot = java.io.File(privateRoot, "model-imports")
+        val sourceRoot = File(privateRoot, "model-imports")
         if (sourceRoot.absoluteFile != sourceRoot.canonicalFile || file.absoluteFile.parentFile != sourceRoot || file.name == "." || file.name == "..")
             throw java.io.IOException("source must be a direct child of private model-imports")
         val fd = android.system.Os.open(file.absolutePath, android.system.OsConstants.O_RDONLY or android.system.OsConstants.O_NOFOLLOW or android.system.OsConstants.O_NONBLOCK or O_CLOEXEC_COMPAT, 0)
