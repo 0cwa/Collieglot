@@ -174,7 +174,8 @@ class ModelSetupDeviceTest {
   }
 
   @Suppress("DEPRECATION")
-  @Test fun setupScrollsAtLargeFontScale() {
+  @Test
+  fun setupScrollsAtLargeFontScale() {
     val chooseFilePrompt = string("model_setup_choose_named_file", "model.esen.intgemm.alphas.bin.gz")
     val chooseLabel = string("model_setup_choose")
     val browseAllLabel = string("model_setup_all_languages")

@@ -1,8 +1,11 @@
 package dev.davidv.translator.privacy
 
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.content.ServiceConnection
+import android.os.IBinder
+import android.os.SystemClock
 import android.view.WindowManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -10,21 +13,16 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import android.content.Context
-import android.content.ServiceConnection
-import android.os.IBinder
-import android.os.SystemClock
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class HardenedProfileTest {
@@ -78,10 +76,10 @@ class HardenedProfileTest {
       val root = File(context.applicationInfo.dataDir)
       listOf("files", "cache", "shared_prefs", "databases", "no_backup").map { File(root, it) }
         .flatMap { it.walkTopDown().filter { file -> file.isFile && file.length() < 1_000_000 }.toList() }.forEach { file ->
-        val bytes = file.readBytes().toString(Charsets.ISO_8859_1)
-        assertFalse("input persisted in ${file.name}", bytes.contains("synthetic-input-canary-391"))
-        assertFalse("output persisted in ${file.name}", bytes.contains("synthetic-output-canary-592"))
-      }
+          val bytes = file.readBytes().toString(Charsets.ISO_8859_1)
+          assertFalse("input persisted in ${file.name}", bytes.contains("synthetic-input-canary-391"))
+          assertFalse("output persisted in ${file.name}", bytes.contains("synthetic-output-canary-592"))
+        }
     }
   }
 
@@ -105,35 +103,42 @@ class HardenedProfileTest {
       val component = ComponentName(context.packageName, "dev.davidv.translator.$name")
       assertNotNull("$name is missing", pm.resolveActivity(Intent().setComponent(component), 0))
     }
-    val restoredServices = listOf(
-      "DownloadService",
-      "DocumentTranslationService",
-      "TranslationApiService",
-      "TranslatorTtsService",
-      "screenTranslate.ScreenTranslateService",
-    )
+    val restoredServices =
+      listOf(
+        "DownloadService",
+        "DocumentTranslationService",
+        "TranslationApiService",
+        "TranslatorTtsService",
+        "screenTranslate.ScreenTranslateService",
+      )
     restoredServices.forEach { name ->
       val component = ComponentName(context.packageName, "dev.davidv.translator.$name")
       assertNotNull("$name is missing", pm.resolveService(Intent().setComponent(component), 0))
     }
 
     val excluded = Intent().setComponent(legacyAidl)
-    val connection = object : ServiceConnection {
-      override fun onServiceConnected(name: ComponentName?, service: IBinder?) = Unit
-      override fun onServiceDisconnected(name: ComponentName?) = Unit
-    }
+    val connection =
+      object : ServiceConnection {
+        override fun onServiceConnected(
+          name: ComponentName?,
+          service: IBinder?,
+        ) = Unit
+
+        override fun onServiceDisconnected(name: ComponentName?) = Unit
+      }
     assertFalse(context.bindService(excluded, connection, Context.BIND_AUTO_CREATE))
   }
 
   @Test fun uriAndOversizedInputsAreRejected() {
-    val intents = listOf(
-      Intent(context, HardenedActivity::class.java).setAction(Intent.ACTION_PROCESS_TEXT)
-        .setType("text/plain").putExtra(Intent.EXTRA_PROCESS_TEXT, "x".repeat(8193)),
-      Intent(context, HardenedActivity::class.java).setAction(Intent.ACTION_PROCESS_TEXT)
-        .setType("text/plain").putExtra(Intent.EXTRA_PROCESS_TEXT, "synthetic-input-canary-391")
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-      Intent(context, HardenedActivity::class.java).setAction(Intent.ACTION_VIEW),
-    )
+    val intents =
+      listOf(
+        Intent(context, HardenedActivity::class.java).setAction(Intent.ACTION_PROCESS_TEXT)
+          .setType("text/plain").putExtra(Intent.EXTRA_PROCESS_TEXT, "x".repeat(8193)),
+        Intent(context, HardenedActivity::class.java).setAction(Intent.ACTION_PROCESS_TEXT)
+          .setType("text/plain").putExtra(Intent.EXTRA_PROCESS_TEXT, "synthetic-input-canary-391")
+          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+        Intent(context, HardenedActivity::class.java).setAction(Intent.ACTION_VIEW),
+      )
     InstrumentationRegistry.getInstrumentation().runOnMainSync {
       val importer = ImportActivity()
       intents.forEach { intent -> assertNull(importer.parse(intent)) }
@@ -178,11 +183,12 @@ class HardenedProfileTest {
   @Test fun coldImportKeepsTextOutOfDisplayTaskIntent() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val monitor = instrumentation.addMonitor(HardenedActivity::class.java.name, null, false)
-    val input = Intent(context, ImportActivity::class.java)
-      .setAction(Intent.ACTION_PROCESS_TEXT)
-      .setType("text/plain")
-      .putExtra(Intent.EXTRA_PROCESS_TEXT, "synthetic-input-canary-391")
-      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val input =
+      Intent(context, ImportActivity::class.java)
+        .setAction(Intent.ACTION_PROCESS_TEXT)
+        .setType("text/plain")
+        .putExtra(Intent.EXTRA_PROCESS_TEXT, "synthetic-input-canary-391")
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     context.startActivity(input)
     val activity = instrumentation.waitForMonitorWithTimeout(monitor, 15_000) as HardenedActivity?
     try {
@@ -229,9 +235,10 @@ class HardenedProfileTest {
       try {
         while (display == null && SystemClock.elapsedRealtime() < deadline) {
           instrumentation.runOnMainSync {
-            display = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-              .filterIsInstance<HardenedActivity>()
-              .firstOrNull { ViewModelProvider(it)[SensitiveSession::class.java].input == selectedText }
+            display =
+              ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<HardenedActivity>()
+                .firstOrNull { ViewModelProvider(it)[SensitiveSession::class.java].input == selectedText }
           }
           if (display == null) SystemClock.sleep(50)
         }

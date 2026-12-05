@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 Collieglot contributors. GPL-3.0-or-later. */
+// Copyright (C) 2026 Collieglot contributors. GPL-3.0-or-later.
 package dev.davidv.translator
 
 import dev.davidv.translator.models.HardenedModels
