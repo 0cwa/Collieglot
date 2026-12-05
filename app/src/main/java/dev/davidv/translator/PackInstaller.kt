@@ -93,7 +93,7 @@ class PackInstaller(
       for (task in standardTasks) {
         standardTotal += task.sizeBytes
       }
-      installStandardPlan(DownloadPlan(totalSize = standardTotal, tasks = standardTasks), onProgress)
+      installStandardPlan(DownloadPlan(totalSize = standardTotal, tasks = standardTasks, deleteAfter = plan.deleteAfter), onProgress)
     }
     for ((spec, tasks) in verifiedGroups) {
       installVerifiedGroup(hook, spec, tasks, onProgress)

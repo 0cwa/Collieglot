@@ -13,6 +13,7 @@ import uniffi.bindings.DocumentProgressEvent
 import uniffi.bindings.DocumentProgressSink
 import uniffi.bindings.PdfImages
 import uniffi.bindings.TxtLayout
+import uniffi.translator_core.TaskInstall
 import java.nio.ByteBuffer
 
 typealias CatalogError = CatalogException
@@ -619,19 +620,14 @@ class LanguageCatalog private constructor(
             installPath = file.installPath,
             url = file.url,
             sizeBytes = file.sizeBytes.toULong(),
-            decompress = file.decompress,
-            archiveFormat = null,
-            extractTo = null,
-            deleteAfterExtract = false,
-            installMarkerPath = null,
-            installMarkerVersion = null,
+            install = if (file.decompress) TaskInstall.Gunzip else TaskInstall.Raw,
           )
         }.filterNot(::downloadTaskInstalled)
     var total = 0UL
     for (task in tasks) {
       total += task.sizeBytes
     }
-    return DownloadPlan(totalSize = total, tasks = tasks)
+    return DownloadPlan(totalSize = total, tasks = tasks, deleteAfter = DeletePlan(emptyList(), emptyList()))
   }
 
   fun prepareDeleteDirection(

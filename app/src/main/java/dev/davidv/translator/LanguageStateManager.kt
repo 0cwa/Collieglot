@@ -69,11 +69,9 @@ data class LanguageAvailabilityState(
 
   fun toEnglishSizeBytes(language: Language): Long = directionMetaByCode[language.code]?.toEnglishSizeBytes ?: 0L
 
-  fun isFromEnglishVerified(language: Language): Boolean =
-    directionMetaByCode[language.code]?.isFromEnglishVerified ?: false
+  fun isFromEnglishVerified(language: Language): Boolean = directionMetaByCode[language.code]?.isFromEnglishVerified ?: false
 
-  fun isToEnglishVerified(language: Language): Boolean =
-    directionMetaByCode[language.code]?.isToEnglishVerified ?: false
+  fun isToEnglishVerified(language: Language): Boolean = directionMetaByCode[language.code]?.isToEnglishVerified ?: false
 
   fun packIdForDirection(
     language: Language,

@@ -102,8 +102,7 @@ class CatalogRepository private constructor(
     }
   }
 
-  internal fun translationPackSpecs(): Map<Pair<String, String>, TranslationPackSpec> =
-    synchronized(lock) { translationPacksByPair }
+  internal fun translationPackSpecs(): Map<Pair<String, String>, TranslationPackSpec> = synchronized(lock) { translationPacksByPair }
 
   internal fun currentBaseDir(): File = File(catalog.value.baseDir)
 
