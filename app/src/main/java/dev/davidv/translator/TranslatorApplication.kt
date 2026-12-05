@@ -113,9 +113,13 @@ open class TranslatorApplication : Application() {
     val hook = createVerifiedTranslationHook()
     verifiedTranslationHook = hook
     catalogRepository = CatalogRepository.open(this, filePathManager, hook)
-    hook?.syncCatalog(catalogRepository, filePathManager)
     onVerifiedBridgeReady(hook)
     launchAppEffects(appScope, this, settingsManager, catalogRepository)
+    if (hook != null) {
+      appScope.launch(Dispatchers.IO) {
+        hook.syncCatalog(catalogRepository, filePathManager)
+      }
+    }
 
     val languagesFlow =
       catalogRepository.catalog

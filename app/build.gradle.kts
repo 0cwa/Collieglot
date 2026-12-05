@@ -1,4 +1,10 @@
 import groovy.json.JsonSlurper
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 
@@ -168,6 +174,51 @@ android {
         output.versionCodeOverride = defaultConfig.versionCode!! * 10 + (abiCodes[abi] ?: 0)
       }
     }
+  }
+}
+
+abstract class GenerateShortcutsTask : DefaultTask() {
+  @get:Input
+  abstract val targetPackage: Property<String>
+
+  @get:OutputDirectory
+  abstract val outputDir: DirectoryProperty
+
+  @TaskAction
+  fun generate() {
+    val xmlDir = File(outputDir.get().asFile, "xml")
+    xmlDir.mkdirs()
+    File(xmlDir, "shortcuts.xml").writeText(
+      """<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut
+    android:shortcutId="live_camera"
+    android:enabled="true"
+    android:icon="@drawable/camera"
+    android:shortcutShortLabel="@string/shortcut_live_camera_short"
+    android:shortcutLongLabel="@string/shortcut_live_camera_long">
+    <intent
+      android:action="dev.davidv.translator.OPEN_LIVE_CAMERA"
+      android:targetPackage="${targetPackage.get()}"
+      android:targetClass="dev.davidv.translator.MainActivity" />
+  </shortcut>
+</shortcuts>
+""",
+    )
+  }
+}
+
+androidComponents {
+  onVariants { variant ->
+    val capitalizedName = variant.name.replaceFirstChar { it.uppercase() }
+    val generateShortcuts =
+      tasks.register<GenerateShortcutsTask>("generate${capitalizedName}Shortcuts") {
+        targetPackage.set(variant.applicationId)
+      }
+    variant.sources.res?.addGeneratedSourceDirectory(
+      generateShortcuts,
+      GenerateShortcutsTask::outputDir,
+    )
   }
 }
 
