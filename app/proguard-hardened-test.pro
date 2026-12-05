@@ -11,6 +11,10 @@
 -keep class androidx.core.** { *; }
 -keep class dev.davidv.translator.privacy.PendingImport { *; }
 -keep class dev.davidv.translator.privacy.ImportActivity { *; }
+-keep class dev.davidv.translator.HardenedTranslatorApplication { *; }
+-keepclassmembers class dev.davidv.translator.TranslatorApplication {
+    public *** getVerifiedTranslationHook();
+}
 # Release-like instrumentation imports approved fixture bytes through the real model manager.
 -keep class dev.davidv.translator.models.HardenedModels {
     <init>(android.content.Context);

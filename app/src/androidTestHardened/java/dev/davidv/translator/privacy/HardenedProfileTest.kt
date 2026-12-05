@@ -19,6 +19,7 @@ import androidx.test.runner.lifecycle.Stage
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -86,32 +87,42 @@ class HardenedProfileTest {
 
   @Test fun excludedComponentsAndBackupAreDisabled() {
     val pm = context.packageManager
-    val names = listOf("MainActivity", "ProcessTextActivity", "MainActivityBrowser", "browser.BrowserActivity", "AidlTranslationService", "BootReceiver", "TranslationApiService", "TranslatorTtsService", "accessibilityOverlay.TranslatorAccessibilityService", "assistantOverlay.TranslatorVoiceInteractionService", "screenTranslate.ScreenTranslateService")
-    names.forEach { name ->
-      val component = ComponentName(context.packageName, "dev.davidv.translator.$name")
-      assertNull("$name remains launchable", pm.resolveActivity(Intent().setComponent(component), 0))
-      assertNull("$name remains bindable", pm.resolveService(Intent().setComponent(component), 0))
-    }
+    val legacyAidl = ComponentName(context.packageName, "dev.davidv.translator.AidlTranslationService")
+    assertNull("AidlTranslationService remains bindable", pm.resolveService(Intent().setComponent(legacyAidl), 0))
     assertEquals(0, context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP)
+    assertTrue(context.applicationContext is dev.davidv.translator.HardenedTranslatorApplication)
+    assertNotNull((context.applicationContext as dev.davidv.translator.TranslatorApplication).verifiedTranslationHook)
+
     listOf(HardenedActivity::class.java, ImportActivity::class.java).forEach { activity ->
       val info = pm.getActivityInfo(ComponentName(context, activity), 0)
       assertEquals(android.content.pm.ActivityInfo.PERSIST_NEVER, info.persistableMode)
+      assertFalse("${activity.simpleName} must not be exported", info.exported)
     }
-    assertNull(pm.resolveActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.invalid")).setPackage(context.packageName), 0))
-    val excluded = Intent().setComponent(ComponentName(context.packageName, "dev.davidv.translator.AidlTranslationService"))
+    assertFalse(pm.getActivityInfo(ComponentName(context, dev.davidv.translator.ui.ModelSetupActivity::class.java), 0).exported)
+
+    val restoredActivities = listOf("MainActivity", "ProcessTextActivity", "browser.BrowserActivity")
+    restoredActivities.forEach { name ->
+      val component = ComponentName(context.packageName, "dev.davidv.translator.$name")
+      assertNotNull("$name is missing", pm.resolveActivity(Intent().setComponent(component), 0))
+    }
+    val restoredServices = listOf(
+      "DownloadService",
+      "DocumentTranslationService",
+      "TranslationApiService",
+      "TranslatorTtsService",
+      "screenTranslate.ScreenTranslateService",
+    )
+    restoredServices.forEach { name ->
+      val component = ComponentName(context.packageName, "dev.davidv.translator.$name")
+      assertNotNull("$name is missing", pm.resolveService(Intent().setComponent(component), 0))
+    }
+
+    val excluded = Intent().setComponent(legacyAidl)
     val connection = object : ServiceConnection {
       override fun onServiceConnected(name: ComponentName?, service: IBinder?) = Unit
       override fun onServiceDisconnected(name: ComponentName?) = Unit
     }
     assertFalse(context.bindService(excluded, connection, Context.BIND_AUTO_CREATE))
-    try {
-      context.startActivity(Intent().setComponent(ComponentName(context.packageName, "dev.davidv.translator.browser.BrowserActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-      fail("excluded browser launched")
-    } catch (_: android.content.ActivityNotFoundException) {
-      // The component is absent.
-    } catch (_: SecurityException) {
-      // A non-exported component must also be inaccessible.
-    }
   }
 
   @Test fun uriAndOversizedInputsAreRejected() {

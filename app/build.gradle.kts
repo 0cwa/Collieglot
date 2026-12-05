@@ -238,8 +238,8 @@ val abiToCargoTarget =
   )
 
 val cargoProfileArgs = listOf("--release")
-val bindingsFeatureArgs =
-  if (hardenedProfile) listOf("--no-default-features", "--features", "default-runtime") else emptyList()
+// Keep default Cargo features (including "dictionary") enabled in hardened builds.
+val bindingsFeatureArgs = emptyList<String>()
 data class CargoTools(val rustc: Provider<String>, val cargo: Provider<String>, val ndk: Provider<String>)
 
 fun cargoTools(root: File) = CargoTools(

@@ -16,6 +16,52 @@ PROVIDER_ACTIONS = [
     "org.collie.translation.ipc.v1.action.TRANSLATE",
     "org.collie.translation.ipc.v2.action.TRANSLATE",
 ]
+REQUIRED_PERMISSIONS = {
+    "android.permission.INTERNET",
+    "android.permission.CAMERA",
+    "android.permission.FOREGROUND_SERVICE",
+    "android.permission.POST_NOTIFICATIONS",
+}
+ALLOWED_PERMISSIONS = REQUIRED_PERMISSIONS | {
+    "android.permission.WRITE_EXTERNAL_STORAGE",
+    "android.permission.READ_EXTERNAL_STORAGE",
+    "android.permission.MANAGE_EXTERNAL_STORAGE",
+    "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+    "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+    "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
+    "android.permission.SYSTEM_ALERT_WINDOW",
+    "android.permission.RECEIVE_BOOT_COMPLETED",
+    "android.permission.FLASHLIGHT",
+    "android.permission.WAKE_LOCK",
+    PACKAGE + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+}
+REQUIRED_ACTIVITIES = {
+    "dev.davidv.translator.MainActivity": "true",
+    "dev.davidv.translator.ProcessTextActivity": "true",
+    "dev.davidv.translator.browser.BrowserActivity": "false",
+    "dev.davidv.translator.ipc.ProviderAccessActivity": "false",
+    "dev.davidv.translator.ipc.ProviderOnboardingActivity": "true",
+    "dev.davidv.translator.privacy.HardenedActivity": "false",
+    "dev.davidv.translator.privacy.ImportActivity": "false",
+    "dev.davidv.translator.ui.ModelSetupActivity": "false",
+    "dev.davidv.translator.TranslatorTtsDataActivity": "true",
+    "dev.davidv.translator.TranslatorTtsSettingsRelayActivity": "true",
+    "dev.davidv.translator.screenTranslate.ScreenCaptureRequestActivity": "false",
+}
+REQUIRED_SERVICES = {
+    "dev.davidv.translator.ipc.TranslationProviderService": "true",
+    "dev.davidv.translator.screenTranslate.ScreenTranslateService": "false",
+    "dev.davidv.translator.DownloadService": "false",
+    "dev.davidv.translator.DocumentTranslationService": "false",
+    "dev.davidv.translator.TranslationApiService": "false",
+    "dev.davidv.translator.QuickTranslateTileService": "true",
+    "dev.davidv.translator.screenTranslate.LiveScreenTileService": "true",
+    "dev.davidv.translator.TranslatorTtsService": "true",
+    "dev.davidv.translator.accessibilityOverlay.TranslatorAccessibilityService": "true",
+    "dev.davidv.translator.assistantOverlay.TranslatorVoiceInteractionService": "true",
+    "dev.davidv.translator.assistantOverlay.TranslatorVoiceInteractionSessionService": "true",
+    "dev.davidv.translator.assistantOverlay.TranslatorRecognitionService": "true",
+}
 PRODUCTION_ASSETS = {
     "assets/Readability.js",
     "assets/adblock-cosmetic.js",
@@ -56,43 +102,64 @@ def check(apk):
     permissions = {
         node.get(ANDROID + "name") for node in manifest if node.tag.startswith("uses-permission")
     }
-    need(
-        permissions == {"android.permission.INTERNET", PACKAGE + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"},
-        "Unexpected permissions",
-    )
+    need(REQUIRED_PERMISSIONS <= permissions, f"Missing required permissions: {REQUIRED_PERMISSIONS - permissions}")
+    need(permissions <= ALLOWED_PERMISSIONS, f"Unexpected permissions: {permissions - ALLOWED_PERMISSIONS}")
+
     queries = manifest.find("queries")
+    need(queries is not None, "Queries element missing")
+    queried_packages = {
+        node.get(ANDROID + "name") for node in queries.findall("package")
+    }
+    queried_actions = {
+        action.get(ANDROID + "name")
+        for intent in queries.findall("intent")
+        for action in intent.findall("action")
+    }
+    need(TRAILBLAZER_PACKAGE in queried_packages, "TrailBlazer package query missing")
     need(
-        queries is not None
-        and [(node.tag, node.get(ANDROID + "name")) for node in queries] == [("package", TRAILBLAZER_PACKAGE)],
-        "Unexpected package visibility",
+        {"android.media.action.IMAGE_CAPTURE", "android.speech.action.RECOGNIZE_SPEECH"} <= queried_actions,
+        "Missing upstream intent queries",
     )
 
     app = manifest.find("application")
-    need(app is not None and app.get(ANDROID + "allowBackup") == "false", "Backup is enabled")
+    need(app is not None, "Application element missing")
+    need(app.get(ANDROID + "name") == "dev.davidv.translator.HardenedTranslatorApplication",
+         "Unexpected application class")
+    need(app.get(ANDROID + "allowBackup") == "false", "Backup is enabled")
     need(app.get(ANDROID + "usesCleartextTraffic") == "false", "Cleartext traffic is enabled")
-    excluded = {"activity-alias", "provider", "receiver"}
-    need(all(node.tag not in excluded for node in app), "Unexpected app components")
-    services = app.findall("service")
+
+    services = {
+        node.get(ANDROID + "name"): node
+        for node in app.findall("service")
+    }
+    need("dev.davidv.translator.AidlTranslationService" not in services,
+         "Legacy unauthenticated AIDL service must remain removed")
+    for name, exported in REQUIRED_SERVICES.items():
+        node = services.get(name)
+        need(node is not None and node.get(ANDROID + "exported") == exported,
+             f"Unexpected state for service {name}")
+    provider_service = services["dev.davidv.translator.ipc.TranslationProviderService"]
     need(
-        [(node.get(ANDROID + "name"), node.get(ANDROID + "exported")) for node in services]
-        == [("dev.davidv.translator.ipc.TranslationProviderService", "true")],
-        "Unexpected service set",
-    )
-    need(
-        [node.get(ANDROID + "name") for node in services[0].findall("intent-filter/action")] == PROVIDER_ACTIONS,
+        [node.get(ANDROID + "name") for node in provider_service.findall("intent-filter/action")] == PROVIDER_ACTIONS,
         "Unexpected translation service action",
     )
+
     activities = {
         node.get(ANDROID + "name"): node.get(ANDROID + "exported")
         for node in app.findall("activity")
     }
-    need(activities == {
-        "dev.davidv.translator.ipc.ProviderAccessActivity": "false",
-        "dev.davidv.translator.ipc.ProviderOnboardingActivity": "true",
-        "dev.davidv.translator.privacy.HardenedActivity": "true",
-        "dev.davidv.translator.privacy.ImportActivity": "true",
-        "dev.davidv.translator.ui.ModelSetupActivity": "false",
-    }, "Unexpected activity set")
+    for name, exported in REQUIRED_ACTIVITIES.items():
+        need(activities.get(name) == exported, f"Unexpected state for activity {name}: {activities.get(name)}")
+    need("dev.davidv.translator.ui.components.AppCropActivity" in activities, "AppCropActivity missing")
+    need("dev.davidv.translator.ui.components.DocAlignActivity" in activities, "DocAlignActivity missing")
+
+    aliases = {
+        node.get(ANDROID + "name"): node
+        for node in app.findall("activity-alias")
+    }
+    browser_alias = aliases.get("dev.davidv.translator.MainActivityBrowser")
+    need(browser_alias is not None and browser_alias.get(ANDROID + "enabled") == "false",
+         "MainActivityBrowser alias must stay disabled by default")
 
     with ZipFile(apk) as archive:
         asset_paths = {name for name in archive.namelist() if name.startswith("assets/") and not name.endswith("/")}

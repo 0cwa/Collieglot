@@ -214,6 +214,13 @@
       ],
       "implementation_paths": [
         "app/src/hardened/**/models/**",
+        "app/src/main/java/dev/davidv/translator/VerifiedTranslationHook.kt",
+        "app/src/main/java/dev/davidv/translator/CatalogRepository.kt",
+        "app/src/main/java/dev/davidv/translator/CatalogModels.kt",
+        "app/src/main/java/dev/davidv/translator/PackInstaller.kt",
+        "app/src/main/java/dev/davidv/translator/DownloadManager.kt",
+        "app/src/main/java/dev/davidv/translator/Downloads.kt",
+        "app/src/main/java/dev/davidv/translator/LanguageStateManager.kt",
         "focused core validated-plan types"
       ],
       "contract_version": "1.0",
@@ -279,6 +286,8 @@
       ],
       "implementation_paths": [
         "app/src/hardened/AndroidManifest.xml",
+        "app/src/hardened/java/dev/davidv/translator/HardenedTranslatorApplication.kt",
+        "app/src/main/java/dev/davidv/translator/TranslatorApplication.kt",
         "app/src/hardened/**/policy/**"
       ],
       "contract_version": "1.0",
@@ -286,13 +295,13 @@
         "Build profile and explicit settings"
       ],
       "outputs": [
-        "Minimal reachable component/permission set"
+        "Full upstream app surface with hardened backup/cleartext/verified-model protections and authenticated TrailBlazer IPC"
       ],
       "authority": [
         "Reviewed release profile"
       ],
       "permitted_side_effects": [
-        "Only documented text/model UI and needed setup services"
+        "Upstream UI/services/receivers with verified translation bridge and authenticated TranslationProviderService; legacy AidlTranslationService removed"
       ],
       "failure_behavior": [
         "Unavailable features cannot launch/bind via aliases/boot/internal routes"
