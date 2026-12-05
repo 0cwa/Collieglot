@@ -1587,6 +1587,12 @@ private fun SupportActionButton(
           downloadStatus is DownloadStatus.Failed -> stringResource(R.string.a11y_retry_download)
           else -> stringResource(R.string.a11y_download)
         },
+      tint =
+        when {
+          installed -> MaterialTheme.colorScheme.onSurfaceVariant
+          downloadStatus is DownloadStatus.Failed -> MaterialTheme.colorScheme.error
+          else -> MaterialTheme.colorScheme.primary
+        },
     )
   }
 }

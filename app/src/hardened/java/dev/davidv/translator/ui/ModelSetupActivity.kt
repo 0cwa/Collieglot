@@ -13,6 +13,7 @@ import android.system.StructPollfd
 import android.text.format.Formatter
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -117,6 +118,7 @@ internal class SetupSelection : ViewModel() {
 
 private data class ActiveModelDownload(
   val key: String,
+  val label: String,
   val bytesRead: Long,
   val totalBytes: Long,
 ) {
@@ -142,6 +144,7 @@ private const val ENGLISH_TAG = "en"
 class ModelSetupActivity : ComponentActivity() {
   companion object {
     internal const val EXTRA_PACK_ID = "dev.davidv.translator.model.PACK_ID"
+    const val EXTRA_START_ADVANCED = "dev.davidv.translator.model.START_ADVANCED"
     private const val STATE_PACK_ID = "pack_id"
     private const val STATE_TARGETED_MODE = "targeted_mode"
     private const val STATE_MANUAL_IMPORT_PACK_ID = "manual_import_pack_id"
@@ -226,6 +229,7 @@ class ModelSetupActivity : ComponentActivity() {
     enableEdgeToEdge()
 
     val requestedFromIntent = intent.getStringExtra(EXTRA_PACK_ID)
+    val startAdvanced = intent?.getBooleanExtra(EXTRA_START_ADVANCED, false) == true
     val targeted = savedInstanceState?.getBoolean(STATE_TARGETED_MODE) ?: (requestedFromIntent != null)
     isTargetedMode = targeted
 
@@ -260,6 +264,7 @@ class ModelSetupActivity : ComponentActivity() {
       ) {
         ModelSetupRoot(
           isTargetedMode = isTargetedMode,
+          initialAdvancedMode = startAdvanced,
           targetPack = packs.firstOrNull { it.id == activePackId } ?: packs.firstOrNull(),
           manualImportPack = packs.firstOrNull { it.id == manualImportPackId },
           bundles = bundles,
@@ -287,10 +292,18 @@ class ModelSetupActivity : ComponentActivity() {
           onDownloadBundle = { bundle ->
             val missing = bundle.allPacks.filterNot { it.id in installedPackIds }
             val toDownload = if (missing.isNotEmpty()) missing else bundle.allPacks
-            downloadPacks(key = bundle.languageTag, targetPacks = toDownload)
+            downloadPacks(
+              key = bundle.languageTag,
+              label = bundle.languageTag.languageLabel(this),
+              targetPacks = toDownload,
+            )
           },
           onDownloadPack = { target ->
-            downloadPacks(key = target.id, targetPacks = listOf(target))
+            downloadPacks(
+              key = target.id,
+              label = formatDirectionArrow(this, target),
+              targetPacks = listOf(target),
+            )
           },
           onCancelDownload = ::cancelDownload,
           onStartManualImportForPack = { target ->
@@ -426,6 +439,7 @@ class ModelSetupActivity : ComponentActivity() {
 
   private fun downloadPacks(
     key: String,
+    label: String,
     targetPacks: List<ModelPack>,
   ) {
     if (targetPacks.isEmpty()) return
@@ -437,7 +451,13 @@ class ModelSetupActivity : ComponentActivity() {
     userCancelRequested.set(false)
     setupEnabled = false
     val totalBytes = targetPacks.sumOf { p -> p.assets.sumOf { it.wire.length } }
-    activeDownload = ActiveModelDownload(key = key, bytesRead = 0L, totalBytes = totalBytes)
+    activeDownload =
+      ActiveModelDownload(
+        key = key,
+        label = label,
+        bytesRead = 0L,
+        totalBytes = totalBytes,
+      )
     statusMessage = getString(R.string.model_setup_downloading)
     activeDownloadJob =
       lifecycleScope.launch {
@@ -450,7 +470,15 @@ class ModelSetupActivity : ComponentActivity() {
               cancelled = cancelled,
               onProgress = { bytesRead, total ->
                 runOnUiThread {
-                  activeDownload = ActiveModelDownload(key = key, bytesRead = bytesRead, totalBytes = total)
+                  if (activeDownloadJob === activeJob && activeJob.isActive) {
+                    activeDownload =
+                      ActiveModelDownload(
+                        key = key,
+                        label = label,
+                        bytesRead = bytesRead,
+                        totalBytes = total,
+                      )
+                  }
                 }
               },
             )
@@ -601,6 +629,7 @@ class ModelSetupActivity : ComponentActivity() {
 @Composable
 private fun ModelSetupRoot(
   isTargetedMode: Boolean,
+  initialAdvancedMode: Boolean,
   targetPack: ModelPack?,
   manualImportPack: ModelPack?,
   bundles: List<LanguageBundle>,
@@ -620,7 +649,7 @@ private fun ModelSetupRoot(
   onRemoveLanguage: (LanguageBundle) -> Unit,
   onRemovePack: (ModelPack) -> Unit,
 ) {
-  var advancedMode by rememberSaveable { mutableStateOf(false) }
+  var advancedMode by rememberSaveable { mutableStateOf(initialAdvancedMode) }
   var pendingRemoval by remember { mutableStateOf<PendingRemoval?>(null) }
 
   Scaffold(
@@ -695,6 +724,7 @@ private fun ModelSetupRoot(
           pack = manualImportPack,
           isInstalled = manualImportPack.id in installedPackIds,
           setupEnabled = setupEnabled,
+          activeDownloadActive = activeDownload != null,
           statusMessage = statusMessage,
           selectedFileCount = selectedFileCount,
           onChooseNextImportFile = { onChooseNextImportFile(manualImportPack) },
@@ -996,12 +1026,16 @@ private fun ManualImportDetailView(
   pack: ModelPack,
   isInstalled: Boolean,
   setupEnabled: Boolean,
+  activeDownloadActive: Boolean,
   statusMessage: String,
   selectedFileCount: Int,
   onChooseNextImportFile: () -> Unit,
   onBackToList: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  BackHandler(enabled = !activeDownloadActive) {
+    onBackToList()
+  }
   val context = LocalContext.current
   val directionLabel = remember(pack) { formatDirectionArrow(context, pack) }
   Column(
@@ -1275,6 +1309,21 @@ private fun LanguageCatalogSetupView(
           null
         },
     )
+
+    val showTopDownloadCard =
+      activeDownload != null &&
+        if (!advancedMode) {
+          sortedBundles.none { (bundle, _) -> bundle.languageTag == activeDownload.key }
+        } else {
+          sortedPacks.none { (pack, _) -> pack.id == activeDownload.key }
+        }
+    if (showTopDownloadCard && activeDownload != null) {
+      ActiveDownloadCard(
+        download = activeDownload,
+        onCancel = onCancelDownload,
+        modifier = Modifier.padding(bottom = 8.dp),
+      )
+    }
 
     LazyColumn(
       state = listState,
@@ -1689,6 +1738,33 @@ private fun DirectionPackSetupCard(
           Text(text = stringResource(R.string.model_setup_import_manual))
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun ActiveDownloadCard(
+  download: ActiveModelDownload,
+  onCancel: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  AppCard(modifier = modifier.fillMaxWidth()) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Text(
+        text = download.label,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      DownloadProgressBlock(
+        download = download,
+        onCancel = onCancel,
+      )
     }
   }
 }

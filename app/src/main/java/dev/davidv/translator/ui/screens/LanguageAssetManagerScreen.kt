@@ -90,6 +90,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -135,6 +136,7 @@ import kotlin.math.roundToInt
 private const val ROW_EXPAND_ANIMATION_MS = 160
 private const val PPOCR_ENGINE = "ppocr"
 private const val MODEL_SETUP_ACTIVITY_CLASS = "dev.davidv.translator.ui.ModelSetupActivity"
+private const val EXTRA_MODEL_SETUP_START_ADVANCED = "dev.davidv.translator.model.START_ADVANCED"
 private const val MIDDLE_DOT_SEPARATOR = " · "
 
 private fun languageTtsDownloads(
@@ -724,6 +726,7 @@ private data class LanguageExtraRow(
   val onCancel: () -> Unit,
   @DrawableRes val installedIconRes: Int = R.drawable.delete,
   val installedDescription: String,
+  val downloadDescription: String? = null,
   val actionTag: String? = null,
 )
 
@@ -929,6 +932,19 @@ private fun LanguageAssetManagerBody(
     languageStateManager.refreshLanguageAvailability()
   }
 
+  // Toggling Advanced inserts the manual-import card above the first language
+  // section. LazyColumn anchors the existing first visible item, pushing the
+  // new card above the viewport unless we scroll back to item 0 after layout.
+  var wasAdvanced by remember { mutableStateOf(isAdvanced) }
+  LaunchedEffect(isAdvanced) {
+    val justEnabled = isAdvanced && !wasAdvanced
+    wasAdvanced = isAdvanced
+    if (justEnabled && manualImportIntent != null && listState.firstVisibleItemIndex <= 1) {
+      withFrameNanos { }
+      listState.animateScrollToItem(0)
+    }
+  }
+
   val normalizedFilter = filterQuery.trim().lowercase()
   val rows =
     remember(catalog, normalizedFilter) {
@@ -983,6 +999,12 @@ private fun LanguageAssetManagerBody(
   // Packs with files on disk but missing required ones (partial download, or a
   // catalog change that orphaned the installed variant): without a repair these
   // read as not-installed and their feature silently stops working (issue #246).
+  // Suppress the banner while other downloads are in flight so finishing one
+  // direction of a bidirectional language doesn't flash a false alarm.
+  val hasActiveNonRepairDownload =
+    downloads.any { (id, status) ->
+      id != DownloadId.Repair && (status is DownloadStatus.Queued || status is DownloadStatus.Running)
+    }
   val repairPlanSize =
     remember(catalog) {
       catalog.planRepair().takeIf { it.tasks.isNotEmpty() }?.totalSize?.toLong() ?: 0L
@@ -1099,12 +1121,16 @@ private fun LanguageAssetManagerBody(
         if (isAdvanced && manualImportIntent != null) {
           item(key = "manual-import-row") {
             ManualImportActionCard(
-              onClick = { context.startActivity(Intent(manualImportIntent)) },
+              onClick = {
+                context.startActivity(
+                  Intent(manualImportIntent).putExtra(EXTRA_MODEL_SETUP_START_ADVANCED, true),
+                )
+              },
             )
           }
         }
 
-        if (repairPlanSize > 0L) {
+        if (repairPlanSize > 0L && !hasActiveNonRepairDownload) {
           item(key = "repair-banner") {
             RepairCard(
               totalBytes = repairPlanSize,
@@ -1986,9 +2012,10 @@ private fun buildExtraRows(
     if (isAdvanced && (row.hasToEnglishDirection || row.hasFromEnglishDirection)) {
       val langName = row.language.localizedName()
       if (row.hasToEnglishDirection) {
+        val directionLabel = stringResource(R.string.langmgr_direction_to_english, langName)
         rows +=
           LanguageExtraRow(
-            label = stringResource(R.string.langmgr_direction_to_english, langName),
+            label = directionLabel,
             secondaryLabel = formatSizeText(row.toEnglishSizeBytes),
             verified = row.isToEnglishVerified,
             installed = row.hasToEnglish,
@@ -2000,12 +2027,14 @@ private fun buildExtraRows(
               if (coreDownloadStatus != null) onCancelTranslation()
             },
             installedDescription = deleteLabel,
+            downloadDescription = stringResource(R.string.a11y_download_direction, directionLabel),
           )
       }
       if (row.hasFromEnglishDirection) {
+        val directionLabel = stringResource(R.string.langmgr_direction_from_english, langName)
         rows +=
           LanguageExtraRow(
-            label = stringResource(R.string.langmgr_direction_from_english, langName),
+            label = directionLabel,
             secondaryLabel = formatSizeText(row.fromEnglishSizeBytes),
             verified = row.isFromEnglishVerified,
             installed = row.hasFromEnglish,
@@ -2017,6 +2046,7 @@ private fun buildExtraRows(
               if (coreDownloadStatus != null) onCancelTranslation()
             },
             installedDescription = deleteLabel,
+            downloadDescription = stringResource(R.string.a11y_download_direction, directionLabel),
           )
       }
     } else {
@@ -2141,6 +2171,7 @@ private fun ExtraFeatureRow(featureRow: LanguageExtraRow) {
       onCancel = featureRow.onCancel,
       installedIconRes = featureRow.installedIconRes,
       installedDescription = featureRow.installedDescription,
+      downloadDescription = featureRow.downloadDescription,
       actionTag = featureRow.actionTag,
     )
   }
@@ -2204,6 +2235,7 @@ private fun FeatureActionButton(
   onCancel: () -> Unit,
   @DrawableRes installedIconRes: Int,
   installedDescription: String,
+  downloadDescription: String? = null,
   actionTag: String? = null,
 ) {
   val inFlightProgress = downloadStatus.inFlightProgress
@@ -2237,7 +2269,7 @@ private fun FeatureActionButton(
         when {
           isInstalled -> installedDescription
           downloadStatus is DownloadStatus.Failed -> stringResource(R.string.a11y_retry_download)
-          else -> stringResource(R.string.a11y_download_feature)
+          else -> downloadDescription ?: stringResource(R.string.a11y_download_feature)
         },
       tint =
         when {

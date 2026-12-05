@@ -347,7 +347,7 @@
     <string name="a11y_share_image">Share image</string>
     <string name="a11y_close_fullscreen">Close full screen view</string>
     <string name="a11y_translation_output">Translation output</string>
-    <string name="a11y_output_textview">Output textview</string>
+    <string name="a11y_output_textview">Translation output</string>
     <string name="a11y_copy_translation">Copy translation</string>
     <string name="a11y_alternatives_mode_on">Exit alternatives mode</string>
     <string name="a11y_alternatives_mode_off">Alternatives mode: tap a word to see other translations</string>
@@ -401,6 +401,7 @@
     <string name="a11y_favorite_remove">Remove from favorites</string>
     <string name="a11y_favorite_add">Add to favorites</string>
     <string name="a11y_download_feature">Download Feature</string>
+    <string name="a11y_download_direction">Download %1$s</string>
     <string name="a11y_show_translated_image">Show translated image</string>
     <string name="a11y_show_original_image">Show original image</string>
     <string name="a11y_stop_audio">Stop audio</string>
