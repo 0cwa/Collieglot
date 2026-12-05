@@ -59,19 +59,20 @@ class CatalogRepository private constructor(
     ): CatalogRepository {
       val index = readIndex(context, filePathManager)
       val handle = CatalogHandle.open(index.bundledJson, index.diskJson, index.baseDir)
-      val specs = parseTranslationSpecs(index.bundledJson, index.diskJson)
+      val specs = parseTranslationSpecs(index.bundledJson, index.diskJson, File(index.baseDir))
       return CatalogRepository(context, filePathManager, handle, specs, verifiedHook)
     }
 
     private fun parseTranslationSpecs(
       bundledJson: String,
       diskJson: String?,
+      baseDir: File,
     ): Map<Pair<String, String>, TranslationPackSpec> {
       if (diskJson != null) {
-        val parsedDisk = runCatching { parseTranslationPackSpecs(diskJson) }.getOrNull()
+        val parsedDisk = runCatching { parseTranslationPackSpecs(diskJson, baseDir) }.getOrNull()
         if (!parsedDisk.isNullOrEmpty()) return parsedDisk
       }
-      return runCatching { parseTranslationPackSpecs(bundledJson) }.getOrElse { emptyMap() }
+      return runCatching { parseTranslationPackSpecs(bundledJson, baseDir) }.getOrElse { emptyMap() }
     }
 
     private fun readIndex(
@@ -108,10 +109,10 @@ class CatalogRepository private constructor(
 
   fun reloadIndex() {
     val index = readIndex(context, filePathManager)
-    val specs = parseTranslationSpecs(index.bundledJson, index.diskJson)
+    val specs = parseTranslationSpecs(index.bundledJson, index.diskJson, File(index.baseDir))
     synchronized(lock) {
-      translationPacksByPair = specs
       handle.replaceCatalog(index.bundledJson, index.diskJson, index.baseDir)
+      translationPacksByPair = specs
       published.value = LanguageCatalog.of(handle, translationPacksByPair, verifiedHook)
     }
     verifiedHook?.syncCatalog(this, filePathManager)
@@ -136,8 +137,6 @@ class CatalogRepository private constructor(
     val plan = prepareDeleteDirection(language, toEnglish)
     if (plan.filePaths.isEmpty() && plan.directoryPaths.isEmpty()) return
     publishAfter {
-      // Evict cached native translation engines for this language before unlinking files.
-      handle.prepareDelete(language.code, Feature.CORE)
       handle.applyDeletePlan(plan)
     }
     verifiedHook?.onCatalogFilesDeleted(plan.filePaths)

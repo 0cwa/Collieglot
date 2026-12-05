@@ -12,12 +12,14 @@ import dev.davidv.translator.TranslationPackSpec
 import dev.davidv.translator.VerifiedPackSpec
 import dev.davidv.translator.VerifiedTranslationHook
 import dev.davidv.translator.ipc.TranslationProviderService
+import dev.davidv.translator.resolveSafeInstallFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.UUID
 
 private const val TAG = "VerifiedCatalogBridge"
@@ -37,10 +39,18 @@ internal interface VerifiedFileLinker {
         dst: File,
     ): Boolean
 
+    fun isCrossDevice(
+        src: File,
+        dst: File,
+    ): Boolean = false
+
+    fun isRegularFile(file: File): Boolean = file.isFile
+
     fun linkOrCopy(
         src: File,
         dst: File,
-    )
+        expected: ModelCommitment,
+    ): Boolean
 }
 
 internal object AndroidVerifiedFileLinker : VerifiedFileLinker {
@@ -61,36 +71,110 @@ internal object AndroidVerifiedFileLinker : VerifiedFileLinker {
         }
     }
 
+    override fun isCrossDevice(
+        src: File,
+        dst: File,
+    ): Boolean {
+        if (!src.isFile || !dst.isFile) return false
+        return try {
+            val srcStat = Os.lstat(src.absolutePath)
+            val dstStat = Os.lstat(dst.absolutePath)
+            OsConstants.S_ISREG(srcStat.st_mode) &&
+                OsConstants.S_ISREG(dstStat.st_mode) &&
+                srcStat.st_dev != dstStat.st_dev
+        } catch (_: ErrnoException) {
+            false
+        }
+    }
+
+    override fun isRegularFile(file: File): Boolean {
+        if (!file.isFile) return false
+        return try {
+            OsConstants.S_ISREG(Os.lstat(file.absolutePath).st_mode)
+        } catch (_: ErrnoException) {
+            false
+        }
+    }
+
     override fun linkOrCopy(
         src: File,
         dst: File,
-    ) {
-        if (sameUnderlyingFile(src, dst)) return
-        ensureDirectory(dst.parentFile ?: throw IOException("Missing parent directory for $dst"))
-        val temp = File(dst.parentFile, ".${dst.name}.${UUID.randomUUID()}.tmp")
-        try {
-            var linked = false
-            try {
-                Os.link(src.absolutePath, temp.absolutePath)
-                linked = true
-            } catch (e: ErrnoException) {
-                if (e.errno != OsConstants.EXDEV &&
-                    e.errno != OsConstants.EPERM &&
-                    e.errno != OsConstants.EACCES &&
-                    e.errno != OsConstants.ENOTSUP &&
-                    e.errno != OsConstants.EOPNOTSUPP
-                ) {
-                    throw IOException("Failed to hardlink ${src.absolutePath} to ${temp.absolutePath}", e)
+        expected: ModelCommitment,
+    ): Boolean =
+        linkOrCopyWithFallback(
+            src = src,
+            dst = dst,
+            expected = expected,
+            sameUnderlyingFile = ::sameUnderlyingFile,
+            isRegularFile = ::isRegularFile,
+            tryHardlink = { linkSrc, temp ->
+                try {
+                    Os.link(linkSrc.absolutePath, temp.absolutePath)
+                    true
+                } catch (e: ErrnoException) {
+                    if (e.errno != OsConstants.EXDEV &&
+                        e.errno != OsConstants.EPERM &&
+                        e.errno != OsConstants.EACCES &&
+                        e.errno != OsConstants.ENOTSUP &&
+                        e.errno != OsConstants.EOPNOTSUPP
+                    ) {
+                        throw IOException("Failed to hardlink ${linkSrc.absolutePath} to ${temp.absolutePath}", e)
+                    }
+                    false
                 }
+            },
+            rename = { temp, target -> Os.rename(temp.absolutePath, target.absolutePath) },
+        )
+}
+
+internal fun linkOrCopyWithFallback(
+    src: File,
+    dst: File,
+    expected: ModelCommitment,
+    sameUnderlyingFile: (File, File) -> Boolean,
+    isRegularFile: (File) -> Boolean,
+    tryHardlink: (src: File, temp: File) -> Boolean,
+    rename: (temp: File, dst: File) -> Unit,
+    copy: (src: File, temp: File) -> Unit = ::copyFile,
+): Boolean {
+    if (sameUnderlyingFile(src, dst)) return false
+    ensureDirectory(dst.parentFile ?: throw IOException("Missing parent directory for $dst"))
+    val temp = File(dst.parentFile, ".${dst.name}.${UUID.randomUUID()}.tmp")
+    try {
+        val linked = tryHardlink(src, temp)
+        if (!linked) {
+            if (matchesCommitment(dst, expected, isRegularFile)) {
+                return false
             }
-            if (!linked) {
-                copyFile(src, temp)
-            }
-            Os.rename(temp.absolutePath, dst.absolutePath)
-        } finally {
-            temp.delete()
+            copy(src, temp)
+        }
+        rename(temp, dst)
+        return true
+    } finally {
+        temp.delete()
+    }
+}
+
+internal fun matchesCommitment(
+    file: File,
+    expected: ModelCommitment,
+    isRegularFile: (File) -> Boolean = { it.isFile },
+): Boolean {
+    if (!isRegularFile(file) || file.length() != expected.length) return false
+    return sha256Hex(file) == expected.sha256
+}
+
+internal fun sha256Hex(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+        val buffer = ByteArray(65536)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (read > 0) digest.update(buffer, 0, read)
         }
     }
+    return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
 }
 
 private fun ensureDirectory(dir: File) {
@@ -324,7 +408,14 @@ internal class VerifiedCatalogBridge(
                         pack.assets.any { asset ->
                             val catalogRole = POLICY_ROLE_TO_CATALOG_ROLE[asset.role] ?: return@any false
                             val installPath = spec.installPathsByRole[catalogRole] ?: return@any false
-                            !linker.sameUnderlyingFile(File(genDir, asset.role), File(baseDir, installPath))
+                            val dst = resolveSafeInstallFile(baseDir, installPath)
+                            if (dst == null) {
+                                onSyncWarning("Unsafe installPath $installPath for ${pack.id}", IOException("Unsafe installPath"))
+                                return@any false
+                            }
+                            val src = File(genDir, asset.role)
+                            if (linker.sameUnderlyingFile(src, dst)) return@any false
+                            !(linker.isCrossDevice(src, dst) && matchesCommitment(dst, asset.installed, linker::isRegularFile))
                         }
                     if (needsSync) {
                         try {
@@ -339,7 +430,11 @@ internal class VerifiedCatalogBridge(
                     }
                 } else {
                     for (fileSpec in spec.files) {
-                        val dst = File(baseDir, fileSpec.installPath)
+                        val dst = resolveSafeInstallFile(baseDir, fileSpec.installPath)
+                        if (dst == null) {
+                            onSyncWarning("Unsafe installPath ${fileSpec.installPath} for ${pack.id}", IOException("Unsafe installPath"))
+                            continue
+                        }
                         if (dst.exists() && dst.delete()) {
                             changed = true
                         }
@@ -363,10 +458,11 @@ internal class VerifiedCatalogBridge(
             val installPath =
                 installPathsByRole[catalogRole]
                     ?: throw IOException("Missing catalog installPath for role $catalogRole in ${pack.id}")
+            val dst =
+                resolveSafeInstallFile(baseDir, installPath)
+                    ?: throw IOException("Unsafe installPath $installPath for ${pack.id}")
             val src = roleFile(asset.role)
-            val dst = File(baseDir, installPath)
-            if (!linker.sameUnderlyingFile(src, dst)) {
-                linker.linkOrCopy(src, dst)
+            if (!linker.sameUnderlyingFile(src, dst) && linker.linkOrCopy(src, dst, asset.installed)) {
                 changed = true
             }
         }

@@ -14,6 +14,7 @@ import uniffi.bindings.DocumentProgressSink
 import uniffi.bindings.PdfImages
 import uniffi.bindings.TxtLayout
 import uniffi.translator_core.TaskInstall
+import java.io.File
 import java.nio.ByteBuffer
 
 typealias CatalogError = CatalogException
@@ -131,7 +132,31 @@ data class TranslationPackSpec(
   val installPathsByRole: Map<String, String> get() = files.associate { it.role to it.installPath }
 }
 
-internal fun parseTranslationPackSpecs(catalogJson: String): Map<Pair<String, String>, TranslationPackSpec> {
+internal fun isSafeRelativeInstallPath(installPath: String): Boolean {
+  val hasAbsolutePrefix = installPath.startsWith("/") || installPath.startsWith("\\") || File(installPath).isAbsolute
+  if (installPath.isEmpty() || installPath.contains('\u0000') || hasAbsolutePrefix) {
+    return false
+  }
+  return installPath.split('/', '\\').none { it.isEmpty() || it == "." || it == ".." }
+}
+
+internal fun resolveSafeInstallFile(
+  baseDir: File,
+  installPath: String,
+): File? {
+  if (!isSafeRelativeInstallPath(installPath)) return null
+  val canonicalBase = baseDir.canonicalFile
+  val target = File(canonicalBase, installPath)
+  val canonicalTarget = target.canonicalFile
+  val basePath = canonicalBase.path
+  val prefix = if (basePath.endsWith(File.separator)) basePath else basePath + File.separator
+  return if (canonicalTarget.path.startsWith(prefix)) target else null
+}
+
+internal fun parseTranslationPackSpecs(
+  catalogJson: String,
+  baseDir: File? = null,
+): Map<Pair<String, String>, TranslationPackSpec> {
   val root = Json.parseToJsonElement(catalogJson).jsonObject
   val packs = root["packs"]?.jsonObject ?: return emptyMap()
   val result = linkedMapOf<Pair<String, String>, TranslationPackSpec>()
@@ -146,6 +171,13 @@ internal fun parseTranslationPackSpecs(catalogJson: String): Map<Pair<String, St
         val fileObj = element.jsonObject
         val role = fileObj["role"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
         val installPath = fileObj["installPath"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+        val pathValid =
+          if (baseDir != null) {
+            resolveSafeInstallFile(baseDir, installPath) != null
+          } else {
+            isSafeRelativeInstallPath(installPath)
+          }
+        if (!pathValid) return@mapNotNull null
         val url = fileObj["url"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
         val sizeBytes = fileObj["sizeBytes"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
         TranslationPackFileSpec(
@@ -156,7 +188,7 @@ internal fun parseTranslationPackSpecs(catalogJson: String): Map<Pair<String, St
           decompress = url.endsWith(".gz"),
         )
       }
-    if (files.isNotEmpty()) {
+    if (files.isNotEmpty() && files.size == rawFiles.size) {
       result[fromCode to toCode] = TranslationPackSpec(packId = packId, fromCode = fromCode, toCode = toCode, files = files)
     }
   }
@@ -612,22 +644,7 @@ class LanguageCatalog private constructor(
   ): DownloadPlan? {
     val (fromCode, toCode) = directionCodes(language, toEnglish) ?: return null
     val spec = translationPacksByPair[fromCode to toCode] ?: return null
-    val tasks =
-      spec.files
-        .map { file ->
-          DownloadTask(
-            packId = spec.packId,
-            installPath = file.installPath,
-            url = file.url,
-            sizeBytes = file.sizeBytes.toULong(),
-            install = if (file.decompress) TaskInstall.Gunzip else TaskInstall.Raw,
-          )
-        }.filterNot(::downloadTaskInstalled)
-    var total = 0UL
-    for (task in tasks) {
-      total += task.sizeBytes
-    }
-    return DownloadPlan(totalSize = total, tasks = tasks, deleteAfter = DeletePlan(emptyList(), emptyList()))
+    return buildTranslationDirectionDownloadPlan(spec, fromCode, toCode, verifiedHook, ::downloadTaskInstalled)
   }
 
   fun prepareDeleteDirection(
@@ -713,4 +730,34 @@ class LanguageCatalog private constructor(
       handle.synthesizeSpeechPcm(languageCode, text, speechSpeed, voiceName, isPhonemes, packId)
     return PcmAudio(sampleRate = audio.sampleRate, pcmSamples = audio.pcmSamples.toShortArray())
   }
+}
+
+internal fun buildTranslationDirectionDownloadPlan(
+  spec: TranslationPackSpec,
+  fromCode: String,
+  toCode: String,
+  verifiedHook: VerifiedTranslationHook?,
+  isTaskInstalled: (DownloadTask) -> Boolean,
+): DownloadPlan {
+  val rawTasks =
+    spec.files.map { file ->
+      DownloadTask(
+        packId = spec.packId,
+        installPath = file.installPath,
+        url = file.url,
+        sizeBytes = file.sizeBytes.toULong(),
+        install = if (file.decompress) TaskInstall.Gunzip else TaskInstall.Raw,
+      )
+    }
+  val tasks =
+    if (verifiedHook != null && !verifiedHook.isDirectionVerified(fromCode, toCode)) {
+      rawTasks
+    } else {
+      rawTasks.filterNot(isTaskInstalled)
+    }
+  var total = 0UL
+  for (task in tasks) {
+    total += task.sizeBytes
+  }
+  return DownloadPlan(totalSize = total, tasks = tasks, deleteAfter = DeletePlan(emptyList(), emptyList()))
 }
