@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2024 David V
+ * Copyright (C) 2026 Collieglot contributors
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -17,26 +18,34 @@
 
 package dev.davidv.translator.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.davidv.translator.ui.theme.LocalIsDarkTheme
 
-// The shared card surface used across the app (input/output cards, settings and
-// how-to sections): a rounded, near-white surface lifted off the tinted
-// background by a soft shadow. Callers supply their own inner padding.
+// Shared card surface across input/output, settings, and provider screens:
+// crisp border separation on the warm paper light canvas, tonal separation in dark mode.
 @Composable
 fun AppCard(
   modifier: Modifier = Modifier,
   content: @Composable () -> Unit,
 ) {
+  val isDark = LocalIsDarkTheme.current
   Surface(
     modifier = modifier,
-    shape = RoundedCornerShape(14.dp),
+    shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLowest,
-    shadowElevation = 1.dp,
+    border =
+      if (isDark) {
+        null
+      } else {
+        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+      },
+    shadowElevation = 0.dp,
   ) {
     content()
   }

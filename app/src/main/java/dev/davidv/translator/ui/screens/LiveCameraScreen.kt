@@ -64,6 +64,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -71,9 +72,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -97,6 +102,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -245,30 +251,25 @@ private fun PermissionPrompt(
   ) {
     Text(
       text = stringResource(R.string.camera_permission_rationale),
+      style = MaterialTheme.typography.bodyLarge,
       color = Color.White,
+      textAlign = TextAlign.Center,
     )
-    Spacer(modifier = Modifier.size(16.dp))
+    Spacer(modifier = Modifier.size(24.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      Text(
-        text = stringResource(R.string.common_grant),
-        color = Color.White,
-        modifier =
-          Modifier
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.2f))
-            .clickable { onRequest() }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-      )
-      Text(
-        text = stringResource(R.string.common_cancel),
-        color = Color.White,
-        modifier =
-          Modifier
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.1f))
-            .clickable { onCancel() }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-      )
+      OutlinedButton(
+        onClick = onCancel,
+        modifier = Modifier.heightIn(min = 48.dp),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+      ) {
+        Text(text = stringResource(R.string.camera_permission_back))
+      }
+      Button(
+        onClick = onRequest,
+        modifier = Modifier.heightIn(min = 48.dp),
+      ) {
+        Text(text = stringResource(R.string.camera_permission_allow))
+      }
     }
   }
 }
@@ -880,7 +881,7 @@ private fun TopLanguagePills(
       IconButton(
         onClick = { onMessage(TranslatorMessage.SwapLanguages) },
         enabled = canSwap,
-        modifier = Modifier.size(32.dp),
+        modifier = Modifier.size(48.dp),
       ) {
         Icon(
           painter = painterResource(id = R.drawable.compare),

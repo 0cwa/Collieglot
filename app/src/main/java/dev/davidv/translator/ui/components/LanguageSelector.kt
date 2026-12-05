@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2024 David V
+ * Copyright (C) 2026 Collieglot contributors
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,12 +20,13 @@ package dev.davidv.translator.ui.components
 
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -45,8 +47,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.davidv.translator.Language
@@ -57,6 +61,7 @@ import dev.davidv.translator.languageNameComparator
 import dev.davidv.translator.localizedName
 import dev.davidv.translator.singleScript
 import dev.davidv.translator.ui.theme.AppLayout
+import dev.davidv.translator.ui.theme.LayoutDensity
 import dev.davidv.translator.ui.theme.TranslatorTheme
 
 @Composable
@@ -70,13 +75,19 @@ fun LanguageSelector(
   detectedInstalled: Language? = null,
   showAutoOption: Boolean = false,
   onAutoSelected: (() -> Unit)? = null,
-  textColor: androidx.compose.ui.graphics.Color? = null,
+  textColor: Color? = null,
   marquee: Boolean = true,
   centered: Boolean = true,
-  textStyle: TextStyle = MaterialTheme.typography.bodyMedium,
+  textStyle: TextStyle = MaterialTheme.typography.titleMedium,
+  tonalPill: Boolean = textColor == null,
+  onManageLanguages: (() -> Unit)? = null,
 ) {
   var expanded by remember { mutableStateOf(false) }
-  val interactionSource = remember { MutableInteractionSource() }
+  val isRegular = AppLayout.density == LayoutDensity.Regular
+  val minTouchHeight = if (isRegular) 48.dp else 32.dp
+  val pillHorizontalPadding = if (isRegular) 12.dp else 6.dp
+  val resolvedTextColor = textColor ?: MaterialTheme.colorScheme.onSurface
+  val chevronTint = textColor?.copy(alpha = 0.85f) ?: MaterialTheme.colorScheme.onSurfaceVariant
 
   val displayText =
     when {
@@ -89,26 +100,55 @@ fun LanguageSelector(
     modifier = modifier,
     contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart,
   ) {
-    Text(
-      modifier =
-        Modifier
-          .then(if (marquee) Modifier.basicMarquee() else Modifier)
-          .clip(RoundedCornerShape(10.dp))
-          .clickable(
-            interactionSource = interactionSource,
-            indication = null,
-          ) {
-            expanded = true
-          }
-          .then(if (centered) Modifier.fillMaxWidth() else Modifier)
-          .padding(vertical = AppLayout.dimens.languageSelectorVerticalPadding, horizontal = 4.dp),
-      text = displayText,
-      textAlign = if (centered) TextAlign.Center else TextAlign.Start,
-      maxLines = 1,
-      overflow = if (marquee) androidx.compose.ui.text.style.TextOverflow.Clip else androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-      style = textStyle,
-      color = textColor ?: MaterialTheme.colorScheme.onSurface,
-    )
+    val pillShape = RoundedCornerShape(12.dp)
+    val triggerContent: @Composable () -> Unit = {
+      Row(
+        modifier =
+          Modifier
+            .then(if (centered) Modifier.fillMaxWidth() else Modifier)
+            .heightIn(min = minTouchHeight)
+            .clip(pillShape)
+            .clickable(role = Role.DropdownList) {
+              expanded = true
+            }
+            .padding(
+              horizontal = pillHorizontalPadding,
+              vertical = if (isRegular) 8.dp else 4.dp,
+            ),
+        horizontalArrangement = if (centered) Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally) else Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          modifier =
+            Modifier
+              .weight(1f, fill = false)
+              .then(if (marquee) Modifier.basicMarquee() else Modifier),
+          text = displayText,
+          textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+          maxLines = 1,
+          overflow = if (marquee) TextOverflow.Clip else TextOverflow.Ellipsis,
+          style = textStyle,
+          color = resolvedTextColor,
+        )
+        Icon(
+          painter = painterResource(id = R.drawable.expandmore),
+          contentDescription = null,
+          tint = chevronTint,
+          modifier = Modifier.size(18.dp),
+        )
+      }
+    }
+
+    if (tonalPill) {
+      Surface(
+        shape = pillShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+      ) {
+        triggerContent()
+      }
+    } else {
+      triggerContent()
+    }
 
     DropdownMenu(
       expanded = expanded,
@@ -164,6 +204,30 @@ fun LanguageSelector(
             },
           )
         }
+      if (onManageLanguages != null) {
+        HorizontalDivider()
+        DropdownMenuItem(
+          leadingIcon = {
+            Icon(
+              painter = painterResource(id = R.drawable.download),
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(20.dp),
+            )
+          },
+          text = {
+            Text(
+              text = stringResource(R.string.langsel_manage_languages),
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.primary,
+            )
+          },
+          onClick = {
+            expanded = false
+            onManageLanguages()
+          },
+        )
+      }
     }
   }
 }
@@ -199,6 +263,7 @@ fun LanguageSelectorAzerbaijaniPreview() {
           ),
         languageMetadata = mapOf(previewLanguage("es", "Spanish") to LanguageMetadata(favorite = true)),
         onLanguageSelected = { },
+        onManageLanguages = { },
       )
     }
   }

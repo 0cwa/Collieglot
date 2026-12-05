@@ -24,15 +24,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -194,7 +197,7 @@ fun DocumentConfigureSheet(
             }
           onTranslate(selectedFrom, selectedTo, txtLayout, translatePdfImages)
         },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
       ) {
         Text(stringResource(R.string.translate_text))
       }
@@ -204,21 +207,30 @@ fun DocumentConfigureSheet(
   }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LayoutModeDropdown(
   selected: LayoutMode,
   onSelected: (LayoutMode) -> Unit,
 ) {
   var expanded by remember { mutableStateOf(false) }
-  Column {
-    OutlinedButton(
-      onClick = { expanded = true },
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Text(stringResource(selected.labelRes()), modifier = Modifier.weight(1f))
-      Text("▾")
-    }
-    DropdownMenu(
+  ExposedDropdownMenuBox(
+    expanded = expanded,
+    onExpandedChange = { expanded = it },
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    OutlinedTextField(
+      value = stringResource(selected.labelRes()),
+      onValueChange = {},
+      readOnly = true,
+      trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+      modifier =
+        Modifier
+          .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+          .fillMaxWidth(),
+      colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+    )
+    ExposedDropdownMenu(
       expanded = expanded,
       onDismissRequest = { expanded = false },
     ) {

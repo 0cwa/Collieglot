@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2024 David V
+ * Copyright (C) 2026 Collieglot contributors
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -60,6 +61,7 @@ fun LanguageSelectionRow(
   isAutoSource: Boolean = false,
   detectedInstalled: Language? = null,
   showAutoOption: Boolean = false,
+  onManageLanguages: (() -> Unit)? = null,
 ) {
   val dimens = AppLayout.dimens
   val titleStyle =
@@ -70,55 +72,68 @@ fun LanguageSelectionRow(
 
   Row(
     modifier = Modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.spacedBy(2.dp),
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     val fromLanguages = languageState.sourceLanguages().filter { isAutoSource || it != from }
     val toLanguages = languageState.targetLanguages().filter { (isAutoSource || it != from) && it != to }
 
-    LanguageSelector(
-      selectedLanguage = from,
-      availableLanguages = fromLanguages,
-      languageMetadata = languageMetadata,
-      onLanguageSelected = { language ->
-        onMessage(TranslatorMessage.FromLang(language))
-      },
-      modifier = Modifier.widthIn(max = dimens.languageSelectorMaxWidth),
-      isAutoSource = isAutoSource,
-      detectedInstalled = detectedInstalled,
-      showAutoOption = showAutoOption,
-      onAutoSelected = { onMessage(TranslatorMessage.EnableAutoSource) },
-      centered = false,
-      textStyle = titleStyle,
-    )
-    LanguageSwapButton(
-      onClick = { onMessage(TranslatorMessage.SwapLanguages) },
-      enabled = canSwap && !(isAutoSource && detectedInstalled == null),
-    )
+    Row(
+      modifier = Modifier.weight(1f),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      LanguageSelector(
+        selectedLanguage = from,
+        availableLanguages = fromLanguages,
+        languageMetadata = languageMetadata,
+        onLanguageSelected = { language ->
+          onMessage(TranslatorMessage.FromLang(language))
+        },
+        modifier =
+          Modifier
+            .weight(1f, fill = false)
+            .widthIn(max = dimens.languageSelectorMaxWidth),
+        isAutoSource = isAutoSource,
+        detectedInstalled = detectedInstalled,
+        showAutoOption = showAutoOption,
+        onAutoSelected = { onMessage(TranslatorMessage.EnableAutoSource) },
+        centered = false,
+        textStyle = titleStyle,
+        onManageLanguages = onManageLanguages,
+      )
+      LanguageSwapButton(
+        onClick = { onMessage(TranslatorMessage.SwapLanguages) },
+        enabled = canSwap && !(isAutoSource && detectedInstalled == null),
+      )
 
-    LanguageSelector(
-      selectedLanguage = to,
-      availableLanguages = toLanguages,
-      languageMetadata = languageMetadata,
-      onLanguageSelected = { language ->
-        onMessage(TranslatorMessage.ToLang(language))
-      },
-      modifier = Modifier.widthIn(max = dimens.languageSelectorMaxWidth),
-      centered = false,
-      textStyle = titleStyle,
-    )
-
-    Spacer(modifier = Modifier.weight(1f))
+      LanguageSelector(
+        selectedLanguage = to,
+        availableLanguages = toLanguages,
+        languageMetadata = languageMetadata,
+        onLanguageSelected = { language ->
+          onMessage(TranslatorMessage.ToLang(language))
+        },
+        modifier =
+          Modifier
+            .weight(1f, fill = false)
+            .widthIn(max = dimens.languageSelectorMaxWidth),
+        centered = false,
+        textStyle = titleStyle,
+        onManageLanguages = onManageLanguages,
+      )
+    }
 
     if (onSettings != null) {
       IconButton(onClick = onSettings, modifier = Modifier.size(dimens.languageRowButtonSize)) {
         Icon(
           painterResource(id = drawable.second),
           contentDescription = drawable.first,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
     } else {
-      Spacer(modifier = Modifier.size(48.dp))
+      Spacer(modifier = Modifier.size(dimens.languageRowButtonSize))
     }
   }
 }
@@ -136,7 +151,12 @@ fun LanguageSwapButton(
     Icon(
       painterResource(id = R.drawable.compare),
       contentDescription = stringResource(R.string.a11y_reverse_translation_direction),
-      tint = MaterialTheme.colorScheme.primary,
+      tint =
+        if (enabled) {
+          MaterialTheme.colorScheme.primary
+        } else {
+          MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        },
       modifier = Modifier.size(20.dp),
     )
   }
@@ -166,7 +186,8 @@ fun LanguageSelectionRowPreview() {
       languageMetadata = mapOf(previewLanguage("es", "Spanish") to LanguageMetadata(favorite = true)),
       onMessage = {},
       onSettings = {},
-      drawable = Pair("Settings", R.drawable.settings),
+      drawable = Pair(stringResource(R.string.a11y_settings), R.drawable.settings),
+      onManageLanguages = {},
     )
   }
 }
@@ -210,7 +231,8 @@ fun LanguageSelectionRowDarkPreview() {
       languageMetadata = mapOf(previewLanguage("fr", "French") to LanguageMetadata(favorite = true)),
       onMessage = {},
       onSettings = {},
-      drawable = Pair("Settings", R.drawable.settings),
+      drawable = Pair(stringResource(R.string.a11y_settings), R.drawable.settings),
+      onManageLanguages = {},
     )
   }
 }

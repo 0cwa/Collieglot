@@ -53,7 +53,7 @@ fun SplitHandle(
     modifier =
       modifier
         .fillMaxWidth()
-        .height(24.dp)
+        .height(32.dp)
         .semantics { contentDescription = description }
         .draggable(
           orientation = Orientation.Vertical,
@@ -65,7 +65,7 @@ fun SplitHandle(
     Box(
       modifier =
         Modifier
-          .width(64.dp)
+          .width(48.dp)
           .height(4.dp)
           .clip(RoundedCornerShape(2.dp))
           .background(MaterialTheme.colorScheme.outlineVariant),

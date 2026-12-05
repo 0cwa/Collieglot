@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,8 +115,15 @@ fun HowToUseScreen(onBack: () -> Unit) {
     topBar = {
       TopAppBar(
         title = { Text(stringResource(R.string.howto_title)) },
+        colors =
+          TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+          ),
         navigationIcon = {
-          IconButton(onClick = onBack) {
+          IconButton(
+            onClick = onBack,
+            modifier = Modifier.size(48.dp),
+          ) {
             Icon(
               painter = painterResource(id = R.drawable.arrow_back),
               contentDescription = stringResource(R.string.a11y_back),
@@ -138,9 +146,9 @@ fun HowToUseScreen(onBack: () -> Unit) {
       sections.forEach { section ->
         Text(
           text = stringResource(section.titleRes),
-          style = MaterialTheme.typography.titleSmall,
+          style = MaterialTheme.typography.titleMedium,
           color = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
+          modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
         )
         AppCard(
           modifier = Modifier.fillMaxWidth().testTag("export-section:" + stringResource(section.titleRes)),
