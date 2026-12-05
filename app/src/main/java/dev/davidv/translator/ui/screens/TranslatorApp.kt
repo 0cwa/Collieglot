@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -51,7 +50,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -781,23 +779,14 @@ fun TranslatorApp(
                 }
               }
               composable("language_manager") {
-                Scaffold(
-                  modifier =
-                    Modifier
-                      .fillMaxSize()
-                      .navigationBarsPadding()
-                      .imePadding(),
-                ) { padding ->
-                  Box(modifier = Modifier.padding(padding)) {
-                    LanguageAssetManagerScreen(
-                      context = context,
-                      languageStateManager = viewModel.languageStateManager,
-                      languageMetadataManager = viewModel.languageMetadataManager,
-                      settingsManager = viewModel.settingsManager,
-                      downloadManager = downloadManager,
-                    )
-                  }
-                }
+                LanguageAssetManagerScreen(
+                  context = context,
+                  languageStateManager = viewModel.languageStateManager,
+                  languageMetadataManager = viewModel.languageMetadataManager,
+                  settingsManager = viewModel.settingsManager,
+                  downloadManager = downloadManager,
+                  onBack = { navController.popBackStack() },
+                )
               }
               composable("settings") {
                 val catalog = viewModel.languageStateManager.catalog.collectAsState().value
