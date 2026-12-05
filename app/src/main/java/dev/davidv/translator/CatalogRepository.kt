@@ -41,21 +41,37 @@ class CatalogRepository private constructor(
   private val context: Context,
   private val filePathManager: FilePathManager,
   private val handle: CatalogHandle,
+  private var translationPacksByPair: Map<Pair<String, String>, TranslationPackSpec>,
+  private val verifiedHook: VerifiedTranslationHook?,
 ) {
   // Serializes change+publish so a slower concurrent refresh can't publish rows older than
   // the ones already out.
   private val lock = Any()
-  private val published = MutableStateFlow(LanguageCatalog.of(handle))
+  private val published =
+    MutableStateFlow(LanguageCatalog.of(handle, translationPacksByPair, verifiedHook))
   val catalog: StateFlow<LanguageCatalog> = published.asStateFlow()
 
   companion object {
     fun open(
       context: Context,
       filePathManager: FilePathManager,
+      verifiedHook: VerifiedTranslationHook? = null,
     ): CatalogRepository {
       val index = readIndex(context, filePathManager)
       val handle = CatalogHandle.open(index.bundledJson, index.diskJson, index.baseDir)
-      return CatalogRepository(context, filePathManager, handle)
+      val specs = parseTranslationSpecs(index.bundledJson, index.diskJson)
+      return CatalogRepository(context, filePathManager, handle, specs, verifiedHook)
+    }
+
+    private fun parseTranslationSpecs(
+      bundledJson: String,
+      diskJson: String?,
+    ): Map<Pair<String, String>, TranslationPackSpec> {
+      if (diskJson != null) {
+        val parsedDisk = runCatching { parseTranslationPackSpecs(diskJson) }.getOrNull()
+        if (!parsedDisk.isNullOrEmpty()) return parsedDisk
+      }
+      return runCatching { parseTranslationPackSpecs(bundledJson) }.getOrElse { emptyMap() }
     }
 
     private fun readIndex(
@@ -86,15 +102,47 @@ class CatalogRepository private constructor(
     }
   }
 
-  fun reloadIndex() =
-    publishAfter {
-      val index = readIndex(context, filePathManager)
+  internal fun translationPackSpecs(): Map<Pair<String, String>, TranslationPackSpec> =
+    synchronized(lock) { translationPacksByPair }
+
+  internal fun currentBaseDir(): File = File(catalog.value.baseDir)
+
+  fun reloadIndex() {
+    val index = readIndex(context, filePathManager)
+    val specs = parseTranslationSpecs(index.bundledJson, index.diskJson)
+    synchronized(lock) {
+      translationPacksByPair = specs
       handle.replaceCatalog(index.bundledJson, index.diskJson, index.baseDir)
+      published.value = LanguageCatalog.of(handle, translationPacksByPair, verifiedHook)
     }
+    verifiedHook?.syncCatalog(this, filePathManager)
+  }
 
   fun refresh() = publishAfter { handle.refresh() }
 
-  fun applyDeletePlan(plan: DeletePlan) = publishAfter { handle.applyDeletePlan(plan) }
+  fun applyDeletePlan(plan: DeletePlan) {
+    publishAfter { handle.applyDeletePlan(plan) }
+    verifiedHook?.onCatalogFilesDeleted(plan.filePaths)
+  }
+
+  fun prepareDeleteDirection(
+    language: Language,
+    toEnglish: Boolean,
+  ): DeletePlan = catalog.value.prepareDeleteDirection(language, toEnglish)
+
+  fun deleteTranslationDirection(
+    language: Language,
+    toEnglish: Boolean,
+  ) {
+    val plan = prepareDeleteDirection(language, toEnglish)
+    if (plan.filePaths.isEmpty() && plan.directoryPaths.isEmpty()) return
+    publishAfter {
+      // Evict cached native translation engines for this language before unlinking files.
+      handle.prepareDelete(language.code, Feature.CORE)
+      handle.applyDeletePlan(plan)
+    }
+    verifiedHook?.onCatalogFilesDeleted(plan.filePaths)
+  }
 
   fun discardAbandonedInstalls() = handle.discardAbandonedInstalls()
 
@@ -107,7 +155,7 @@ class CatalogRepository private constructor(
   private inline fun publishAfter(change: () -> Unit) {
     synchronized(lock) {
       change()
-      published.value = LanguageCatalog.of(handle)
+      published.value = LanguageCatalog.of(handle, translationPacksByPair, verifiedHook)
     }
   }
 }

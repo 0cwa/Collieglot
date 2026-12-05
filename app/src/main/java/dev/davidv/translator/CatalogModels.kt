@@ -1,6 +1,12 @@
 package dev.davidv.translator
 
 import android.graphics.Bitmap
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import uniffi.bindings.CatalogException
 import uniffi.bindings.CatalogHandle
 import uniffi.bindings.DocumentProgressEvent
@@ -106,6 +112,56 @@ data class CatalogFileEntry(
   val url: String,
 )
 
+data class TranslationPackFileSpec(
+  val role: String,
+  val installPath: String,
+  val url: String,
+  val sizeBytes: Long,
+  val decompress: Boolean,
+)
+
+data class TranslationPackSpec(
+  val packId: String,
+  val fromCode: String,
+  val toCode: String,
+  val files: List<TranslationPackFileSpec>,
+) {
+  val totalBytes: Long get() = files.sumOf { it.sizeBytes }
+  val installPathsByRole: Map<String, String> get() = files.associate { it.role to it.installPath }
+}
+
+internal fun parseTranslationPackSpecs(catalogJson: String): Map<Pair<String, String>, TranslationPackSpec> {
+  val root = Json.parseToJsonElement(catalogJson).jsonObject
+  val packs = root["packs"]?.jsonObject ?: return emptyMap()
+  val result = linkedMapOf<Pair<String, String>, TranslationPackSpec>()
+  for ((packId, rawPack) in packs) {
+    val obj = rawPack.jsonObject
+    if (obj["feature"]?.jsonPrimitive?.contentOrNull != "translation") continue
+    val fromCode = obj["from"]?.jsonPrimitive?.contentOrNull ?: continue
+    val toCode = obj["to"]?.jsonPrimitive?.contentOrNull ?: continue
+    val rawFiles = obj["files"]?.jsonArray ?: continue
+    val files =
+      rawFiles.mapNotNull { element ->
+        val fileObj = element.jsonObject
+        val role = fileObj["role"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+        val installPath = fileObj["installPath"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+        val url = fileObj["url"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+        val sizeBytes = fileObj["sizeBytes"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+        TranslationPackFileSpec(
+          role = role,
+          installPath = installPath,
+          url = url,
+          sizeBytes = sizeBytes,
+          decompress = url.endsWith(".gz"),
+        )
+      }
+    if (files.isNotEmpty()) {
+      result[fromCode to toCode] = TranslationPackSpec(packId = packId, fromCode = fromCode, toCode = toCode, files = files)
+    }
+  }
+  return result
+}
+
 // Rows are copied out when the repository publishes; handle queries read the session live. A new
 // LanguageCatalog follows every install-state change, so the two only diverge until that publish.
 class LanguageCatalog private constructor(
@@ -118,9 +174,18 @@ class LanguageCatalog private constructor(
   val languageList: List<Language>,
   private val languagesByCode: Map<String, Language>,
   private val availabilityByCode: Map<String, LangAvailability>,
+  private val translationPacksByPair: Map<Pair<String, String>, TranslationPackSpec> = emptyMap(),
+  private val verifiedHook: VerifiedTranslationHook? = null,
 ) {
+  private val translationPacksById: Map<String, TranslationPackSpec> =
+    translationPacksByPair.values.associateBy { it.packId }
+
   companion object {
-    fun of(handle: CatalogHandle): LanguageCatalog {
+    fun of(
+      handle: CatalogHandle,
+      translationPacksByPair: Map<Pair<String, String>, TranslationPackSpec> = emptyMap(),
+      verifiedHook: VerifiedTranslationHook? = null,
+    ): LanguageCatalog {
       val rows = handle.languageRows()
       val languageRows =
         rows.map { row ->
@@ -158,6 +223,8 @@ class LanguageCatalog private constructor(
         languageList = languageList,
         languagesByCode = languagesByCode,
         availabilityByCode = availabilityByCode,
+        translationPacksByPair = translationPacksByPair,
+        verifiedHook = verifiedHook,
       )
     }
   }
@@ -216,7 +283,15 @@ class LanguageCatalog private constructor(
 
   fun planTranslationUpgrades(languageCodes: List<String>): DownloadPlan = handle.planTranslationUpgrades(languageCodes)
 
-  fun translationUpgradeLanguageCodes(): List<String> = handle.translationUpgradeLanguageCodes()
+  fun translationUpgradeLanguageCodes(): List<String> {
+    val hook = verifiedHook
+    val codes = handle.translationUpgradeLanguageCodes()
+    return if (hook == null) {
+      codes
+    } else {
+      codes.filterNot { code -> hook.hasApprovedPack(code, "en") || hook.hasApprovedPack("en", code) }
+    }
+  }
 
   fun planTtsUpgrades(languageCodes: List<String>): DownloadPlan = handle.planTtsUpgrades(languageCodes)
 
@@ -462,6 +537,111 @@ class LanguageCatalog private constructor(
     languageCode: String,
     feature: Feature,
   ): DeletePlan = handle.prepareDelete(languageCode, feature)
+
+  internal fun translationPackSpec(packId: String): TranslationPackSpec? = translationPacksById[packId]
+
+  internal fun translationPackSpec(
+    fromCode: String,
+    toCode: String,
+  ): TranslationPackSpec? = translationPacksByPair[fromCode to toCode]
+
+  fun translationPackSpecs(): List<TranslationPackSpec> = translationPacksByPair.values.toList()
+
+  private fun directionCodes(
+    language: Language,
+    toEnglish: Boolean,
+  ): Pair<String, String>? {
+    if (language.isEnglish) return null
+    return if (toEnglish) language.code to "en" else "en" to language.code
+  }
+
+  fun hasFromEnglish(language: Language): Boolean = !language.isEnglish && availabilityFor(language)?.hasFromEnglish == true
+
+  fun hasToEnglish(language: Language): Boolean = !language.isEnglish && availabilityFor(language)?.hasToEnglish == true
+
+  fun hasFromEnglishDirection(language: Language): Boolean =
+    !language.isEnglish &&
+      (("en" to language.code) in translationPacksByPair || verifiedHook?.hasApprovedPack("en", language.code) == true)
+
+  fun hasToEnglishDirection(language: Language): Boolean =
+    !language.isEnglish &&
+      ((language.code to "en") in translationPacksByPair || verifiedHook?.hasApprovedPack(language.code, "en") == true)
+
+  fun isOneWayOnly(language: Language): Boolean =
+    !language.isEnglish && hasToEnglishDirection(language) && !hasFromEnglishDirection(language)
+
+  fun directionSizeBytes(
+    language: Language,
+    toEnglish: Boolean,
+  ): Long {
+    val (fromCode, toCode) = directionCodes(language, toEnglish) ?: return 0L
+    return verifiedHook?.wireSizeBytes(fromCode, toCode)
+      ?: translationPacksByPair[fromCode to toCode]?.totalBytes
+      ?: 0L
+  }
+
+  fun fromEnglishSizeBytes(language: Language): Long = directionSizeBytes(language, toEnglish = false)
+
+  fun toEnglishSizeBytes(language: Language): Long = directionSizeBytes(language, toEnglish = true)
+
+  fun isDirectionVerified(
+    language: Language,
+    toEnglish: Boolean,
+  ): Boolean {
+    val (fromCode, toCode) = directionCodes(language, toEnglish) ?: return false
+    return verifiedHook?.isDirectionVerified(fromCode, toCode) == true
+  }
+
+  fun isFromEnglishVerified(language: Language): Boolean = isDirectionVerified(language, toEnglish = false)
+
+  fun isToEnglishVerified(language: Language): Boolean = isDirectionVerified(language, toEnglish = true)
+
+  fun packIdForDirection(
+    language: Language,
+    toEnglish: Boolean,
+  ): String? {
+    val (fromCode, toCode) = directionCodes(language, toEnglish) ?: return null
+    return verifiedHook?.packIdForDirection(fromCode, toCode)
+      ?: translationPacksByPair[fromCode to toCode]?.packId
+  }
+
+  fun planTranslationDirectionDownload(
+    language: Language,
+    toEnglish: Boolean,
+  ): DownloadPlan? {
+    val (fromCode, toCode) = directionCodes(language, toEnglish) ?: return null
+    val spec = translationPacksByPair[fromCode to toCode] ?: return null
+    val tasks =
+      spec.files
+        .map { file ->
+          DownloadTask(
+            packId = spec.packId,
+            installPath = file.installPath,
+            url = file.url,
+            sizeBytes = file.sizeBytes.toULong(),
+            decompress = file.decompress,
+            archiveFormat = null,
+            extractTo = null,
+            deleteAfterExtract = false,
+            installMarkerPath = null,
+            installMarkerVersion = null,
+          )
+        }.filterNot(::downloadTaskInstalled)
+    var total = 0UL
+    for (task in tasks) {
+      total += task.sizeBytes
+    }
+    return DownloadPlan(totalSize = total, tasks = tasks)
+  }
+
+  fun prepareDeleteDirection(
+    language: Language,
+    toEnglish: Boolean,
+  ): DeletePlan {
+    val (fromCode, toCode) = directionCodes(language, toEnglish) ?: return DeletePlan(emptyList(), emptyList())
+    val spec = translationPacksByPair[fromCode to toCode] ?: return DeletePlan(emptyList(), emptyList())
+    return DeletePlan(filePaths = spec.files.map { it.installPath }, directoryPaths = emptyList())
+  }
 
   fun prepareDeleteSupportByKind(kind: String): DeletePlan = handle.prepareDeleteSupportByKind(kind)
 

@@ -47,8 +47,9 @@ class DownloadManager(
   private val filePathManager: FilePathManager,
   private val settingsManager: SettingsManager,
   private val adblockManager: AdblockManager,
+  verifiedHook: VerifiedTranslationHook? = null,
 ) {
-  private val installer = PackInstaller(catalogRepository)
+  private val installer = PackInstaller(catalogRepository, verifiedHook)
 
   // Guards runs and every state write. A run may only touch its id while it is still the Job
   // registered there, so a cancelled or superseded run can neither publish nor remove a newer one.
@@ -129,6 +130,8 @@ class DownloadManager(
   ): DownloadPlan? =
     when (request) {
       is DownloadRequest.Core -> catalog.planDownload(request.language.code, Feature.CORE)
+      is DownloadRequest.TranslationDirection ->
+        catalog.planTranslationDirectionDownload(request.language, request.toEnglish)
       is DownloadRequest.Dictionary -> catalog.planDownload(request.language.code, Feature.DICTIONARY)
       is DownloadRequest.Tts -> catalog.planDownload(request.language.code, Feature.TTS, request.packId)
       is DownloadRequest.OcrUpgrade -> catalog.planOcrEngineUpgrades(request.languages.map { it.code }, request.engine)
@@ -153,6 +156,8 @@ class DownloadManager(
   ): String =
     when (request) {
       is DownloadRequest.Core -> context.getString(R.string.download_failed_core, request.language.displayName)
+      is DownloadRequest.TranslationDirection ->
+        context.getString(R.string.download_failed_core, request.language.displayName)
       is DownloadRequest.Dictionary -> context.getString(R.string.download_failed_dictionary, request.language.displayName)
       is DownloadRequest.Tts -> context.getString(R.string.download_failed_tts, request.language.displayName)
       is DownloadRequest.OcrUpgrade -> context.getString(R.string.download_failed_ocr_batch)

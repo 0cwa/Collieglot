@@ -37,7 +37,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class TranslatorApplication : Application() {
+open class TranslatorApplication : Application() {
   lateinit var settingsManager: SettingsManager
   lateinit var languageMetadataManager: LanguageMetadataManager
   lateinit var filePathManager: FilePathManager
@@ -49,9 +49,15 @@ class TranslatorApplication : Application() {
   lateinit var languageDetector: LanguageDetector
   lateinit var translationCoordinator: TranslationCoordinator
   lateinit var adblockManager: AdblockManager
-  private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+  var verifiedTranslationHook: VerifiedTranslationHook? = null
+    private set
+  protected val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
   private var servicesInitialized = false
+
+  protected open fun createVerifiedTranslationHook(): VerifiedTranslationHook? = null
+
+  protected open fun onVerifiedBridgeReady(hook: VerifiedTranslationHook?) {}
 
   override fun onCreate() {
     super.onCreate()
@@ -104,7 +110,11 @@ class TranslatorApplication : Application() {
 
     settingsManager = SettingsManager(this)
     filePathManager = FilePathManager(this, settingsManager.settings)
-    catalogRepository = CatalogRepository.open(this, filePathManager)
+    val hook = createVerifiedTranslationHook()
+    verifiedTranslationHook = hook
+    catalogRepository = CatalogRepository.open(this, filePathManager, hook)
+    hook?.syncCatalog(catalogRepository, filePathManager)
+    onVerifiedBridgeReady(hook)
     launchAppEffects(appScope, this, settingsManager, catalogRepository)
 
     val languagesFlow =
@@ -119,7 +129,7 @@ class TranslatorApplication : Application() {
     translationCoordinator =
       TranslationCoordinator(translationService, speechService, languageDetector, imageProcessor, settingsManager)
     adblockManager = AdblockManager(filePathManager)
-    downloadManager = DownloadManager(this, appScope, catalogRepository, filePathManager, settingsManager, adblockManager)
+    downloadManager = DownloadManager(this, appScope, catalogRepository, filePathManager, settingsManager, adblockManager, hook)
     appScope.launch {
       downloadManager.state
         .map { foregroundDownloads(it) != null }

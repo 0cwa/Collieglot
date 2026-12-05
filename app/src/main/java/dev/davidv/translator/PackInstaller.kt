@@ -23,7 +23,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import uniffi.bindings.PackInstallation
 import uniffi.translator.DownloadEncoding
@@ -51,6 +53,7 @@ private fun ensureDirectory(dir: File) {
 // The catalog session owns staging and commit; this only fetches bytes into the targets it hands out.
 class PackInstaller(
   private val catalogRepository: CatalogRepository,
+  private val verifiedHook: VerifiedTranslationHook? = null,
 ) {
   // Plans can share files (every TTS voice depends on the espeak pack). Each file is fetched by
   // the first in-flight run that needs it; later runs wait for that run to finish and then find
@@ -62,6 +65,103 @@ class PackInstaller(
   }
 
   suspend fun installPlan(
+    plan: DownloadPlan,
+    onProgress: (Long) -> Unit,
+  ) {
+    val hook = verifiedHook
+    if (hook == null || plan.tasks.isEmpty()) {
+      installStandardPlan(plan, onProgress)
+      return
+    }
+    val catalog = catalogRepository.catalog.value
+    val verifiedGroups = linkedMapOf<TranslationPackSpec, MutableList<DownloadTask>>()
+    val standardTasks = mutableListOf<DownloadTask>()
+    for (task in plan.tasks) {
+      val spec = catalog.translationPackSpec(task.packId)
+      if (spec != null && hook.hasApprovedPack(spec.fromCode, spec.toCode)) {
+        verifiedGroups.getOrPut(spec) { mutableListOf() }.add(task)
+      } else {
+        standardTasks.add(task)
+      }
+    }
+    if (verifiedGroups.isEmpty()) {
+      installStandardPlan(plan, onProgress)
+      return
+    }
+    if (standardTasks.isNotEmpty()) {
+      var standardTotal = 0UL
+      for (task in standardTasks) {
+        standardTotal += task.sizeBytes
+      }
+      installStandardPlan(DownloadPlan(totalSize = standardTotal, tasks = standardTasks), onProgress)
+    }
+    for ((spec, tasks) in verifiedGroups) {
+      installVerifiedGroup(hook, spec, tasks, onProgress)
+    }
+  }
+
+  private suspend fun installVerifiedGroup(
+    hook: VerifiedTranslationHook,
+    spec: TranslationPackSpec,
+    tasks: List<DownloadTask>,
+    onProgress: (Long) -> Unit,
+  ) {
+    val done = Job()
+    val earlierOwners =
+      synchronized(fileOwners) {
+        tasks.mapNotNull { task ->
+          val owner = fileOwners[task.installPath]
+          if (owner == null) fileOwners[task.installPath] = done
+          owner
+        }.distinct()
+      }
+    try {
+      earlierOwners.forEach { it.join() }
+      val planPackBytes = tasks.sumOf { it.sizeBytes.toLong() }
+      val currentCatalog = catalogRepository.catalog.value
+      val alreadyInstalled =
+        tasks.all { currentCatalog.downloadTaskInstalled(it) } &&
+          hook.isDirectionVerified(spec.fromCode, spec.toCode)
+      if (alreadyInstalled) {
+        Log.i(TAG, "Reusing verified ${spec.packId}")
+        onProgress(planPackBytes)
+        return
+      }
+      var reported = 0L
+      val callerContext = currentCoroutineContext()
+      hook.installVerifiedDirection(
+        fromCode = spec.fromCode,
+        toCode = spec.toCode,
+        installPathsByRole = spec.installPathsByRole,
+        baseDir = catalogRepository.currentBaseDir(),
+        isCancelled = { !callerContext.isActive },
+        onProgress = { bytesRead, totalBytes ->
+          if (totalBytes > 0L && planPackBytes > 0L) {
+            val scaled =
+              ((bytesRead.toDouble() / totalBytes.toDouble()) * planPackBytes)
+                .toLong()
+                .coerceIn(0L, planPackBytes)
+            val delta = scaled - reported
+            if (delta > 0L) {
+              reported += delta
+              onProgress(delta)
+            }
+          }
+        },
+      )
+      withContext(Dispatchers.IO) { catalogRepository.refresh() }
+      val remaining = planPackBytes - reported
+      if (remaining > 0L) {
+        onProgress(remaining)
+      }
+      Log.i(TAG, "Installed verified ${spec.packId}")
+    } finally {
+      synchronized(fileOwners) { fileOwners.values.removeAll { it === done } }
+      done.complete()
+    }
+  }
+
+  private suspend fun installStandardPlan(
     plan: DownloadPlan,
     onProgress: (Long) -> Unit,
   ) {

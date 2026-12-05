@@ -39,13 +39,48 @@ data class LangAvailability(
   val translatorFiles: Boolean get() = hasFromEnglish || hasToEnglish
 }
 
+data class LanguageDirectionMeta(
+  val isOneWayOnly: Boolean = false,
+  val fromEnglishSizeBytes: Long = 0L,
+  val toEnglishSizeBytes: Long = 0L,
+  val isFromEnglishVerified: Boolean = false,
+  val isToEnglishVerified: Boolean = false,
+  val fromEnglishPackId: String? = null,
+  val toEnglishPackId: String? = null,
+)
+
 data class LanguageAvailabilityState(
   val hasLanguages: Boolean = false,
   val availableLanguages: List<LanguageAvailabilityEntry> = emptyList(),
+  private val directionMetaByCode: Map<String, LanguageDirectionMeta> = emptyMap(),
 ) {
   fun availabilityFor(language: Language?): LangAvailability? =
     language?.let { target ->
       availableLanguages.firstOrNull { it.language.code == target.code }?.availability
+    }
+
+  fun hasFromEnglish(language: Language): Boolean = !language.isEnglish && availabilityFor(language)?.hasFromEnglish == true
+
+  fun hasToEnglish(language: Language): Boolean = !language.isEnglish && availabilityFor(language)?.hasToEnglish == true
+
+  fun isOneWayOnly(language: Language): Boolean = directionMetaByCode[language.code]?.isOneWayOnly ?: false
+
+  fun fromEnglishSizeBytes(language: Language): Long = directionMetaByCode[language.code]?.fromEnglishSizeBytes ?: 0L
+
+  fun toEnglishSizeBytes(language: Language): Long = directionMetaByCode[language.code]?.toEnglishSizeBytes ?: 0L
+
+  fun isFromEnglishVerified(language: Language): Boolean =
+    directionMetaByCode[language.code]?.isFromEnglishVerified ?: false
+
+  fun isToEnglishVerified(language: Language): Boolean =
+    directionMetaByCode[language.code]?.isToEnglishVerified ?: false
+
+  fun packIdForDirection(
+    language: Language,
+    toEnglish: Boolean,
+  ): String? =
+    directionMetaByCode[language.code]?.let { meta ->
+      if (toEnglish) meta.toEnglishPackId else meta.fromEnglishPackId
     }
 
   fun allLanguages(): List<Language> = availableLanguages.map { it.language }
@@ -78,9 +113,24 @@ data class LanguageAvailabilityState(
   companion object {
     fun of(catalog: LanguageCatalog): LanguageAvailabilityState {
       val availableLanguages = catalog.languageRows
+      val meta =
+        availableLanguages.associate { entry ->
+          val lang = entry.language
+          lang.code to
+            LanguageDirectionMeta(
+              isOneWayOnly = catalog.isOneWayOnly(lang),
+              fromEnglishSizeBytes = catalog.fromEnglishSizeBytes(lang),
+              toEnglishSizeBytes = catalog.toEnglishSizeBytes(lang),
+              isFromEnglishVerified = catalog.isFromEnglishVerified(lang),
+              isToEnglishVerified = catalog.isToEnglishVerified(lang),
+              fromEnglishPackId = catalog.packIdForDirection(lang, toEnglish = false),
+              toEnglishPackId = catalog.packIdForDirection(lang, toEnglish = true),
+            )
+        }
       return LanguageAvailabilityState(
         hasLanguages = availableLanguages.any { !it.language.isEnglish && it.availability.translatorFiles },
         availableLanguages = availableLanguages,
+        directionMetaByCode = meta,
       )
     }
   }
@@ -128,6 +178,17 @@ class LanguageStateManager(
   fun deleteLanguage(language: Language) {
     catalogRepository.applyDeletePlan(catalog.value.prepareDelete(language.code, Feature.CORE))
     Log.i("LanguageStateManager", "Removed language: ${language.displayName}")
+  }
+
+  fun deleteTranslationDirection(
+    language: Language,
+    toEnglish: Boolean,
+  ) {
+    catalogRepository.deleteTranslationDirection(language, toEnglish)
+    Log.i(
+      "LanguageStateManager",
+      "Removed translation direction ${if (toEnglish) "${language.code}->en" else "en->${language.code}"} for ${language.displayName}",
+    )
   }
 
   fun deleteTts(language: Language) {
