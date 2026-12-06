@@ -104,7 +104,9 @@ import dev.davidv.translator.languageNameComparator
 import dev.davidv.translator.localizedName
 import dev.davidv.translator.singleScript
 import dev.davidv.translator.ui.components.AppCard
+import dev.davidv.translator.ui.components.PalettePicker
 import dev.davidv.translator.ui.theme.TranslatorTheme
+import dev.davidv.translator.ui.theme.UserPalettes
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.roundToInt
@@ -411,31 +413,47 @@ fun SettingsScreen(
             }
           }
 
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(
-                  text = stringResource(R.string.settings_dynamic_color),
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                  text = stringResource(R.string.settings_dynamic_color_desc),
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+          val paletteIds =
+            remember {
+              UserPalettes.availableIds(includeSystem = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            }
+
+          PalettePicker(
+            paletteIds = paletteIds,
+            selectedId = settings.themePalette,
+            onSelected = { paletteId ->
+              onSettingsChange {
+                it.copy(
+                  themePalette = paletteId,
+                  useDynamicColor = paletteId == UserPalettes.SYSTEM_ID,
                 )
               }
-              Switch(
-                checked = settings.useDynamicColor,
-                onCheckedChange = { enabled ->
-                  onSettingsChange { it.copy(useDynamicColor = enabled) }
-                },
+            },
+          )
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+              Text(
+                text = stringResource(R.string.settings_pure_black),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                text = stringResource(R.string.settings_pure_black_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
+            Switch(
+              checked = settings.pureBlackDark,
+              onCheckedChange = { enabled ->
+                onSettingsChange { it.copy(pureBlackDark = enabled) }
+              },
+            )
           }
         }
       }

@@ -31,8 +31,15 @@
     <string name="theme_mode_system">System</string>
     <string name="theme_mode_light">Light</string>
     <string name="theme_mode_dark">Dark</string>
-    <string name="settings_dynamic_color">Use wallpaper colors</string>
-    <string name="settings_dynamic_color_desc">Match your device wallpaper instead of the Collieglot palette.</string>
+    <string name="settings_color">Color</string>
+    <string name="settings_color_collie" translatable="false">Collieglot</string>
+    <string name="settings_color_system">System</string>
+    <string name="user_palette_name_blue_tonal_spot">Blue</string>
+    <string name="user_palette_name_teal_vibrant">Teal</string>
+    <string name="user_palette_name_plum_expressive">Plum</string>
+    <string name="user_palette_name_slate_neutral">Slate</string>
+    <string name="settings_pure_black">Pure black</string>
+    <string name="settings_pure_black_desc">Use true black backgrounds in dark mode</string>
     <string name="settings_font_preview_label">Preview</string>
     <string name="settings_connected_apps">Connected apps</string>
     <string name="settings_connected_apps_desc">Manage apps on this device allowed to request offline translations.</string>

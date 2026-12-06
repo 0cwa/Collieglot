@@ -73,7 +73,8 @@ class ProviderAccessActivity : ComponentActivity() {
       val settings by settingsManager.settings.collectAsState()
       TranslatorTheme(
         darkTheme = resolveDarkTheme(settings.themeMode),
-        dynamicColor = settings.useDynamicColor,
+        themePalette = settings.themePalette,
+        pureBlackDark = settings.pureBlackDark,
       ) {
         ProviderAccessScreen(
           state = uiState,

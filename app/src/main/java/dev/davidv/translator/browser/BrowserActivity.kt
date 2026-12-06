@@ -137,7 +137,8 @@ class BrowserActivity : ComponentActivity() {
       val settings by viewModel.settings.collectAsStateWithLifecycle()
       TranslatorTheme(
         darkTheme = resolveDarkTheme(settings.themeMode),
-        dynamicColor = settings.useDynamicColor,
+        themePalette = settings.themePalette,
+        pureBlackDark = settings.pureBlackDark,
       ) {
         Surface(
           color = MaterialTheme.colorScheme.background,
