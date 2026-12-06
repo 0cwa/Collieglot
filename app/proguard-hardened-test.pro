@@ -34,3 +34,7 @@
     public static final dev.davidv.translator.models.ModelGenerationStore INSTANCE;
     java.util.Map leases;
 }
+# Compose UI test rules call into shared Compose runtime/UI classes that the shrunk target would otherwise drop.
+-keep class androidx.compose.ui.** { *; }
+-keep class androidx.compose.foundation.** { *; }
+-keep class androidx.compose.runtime.** { *; }
