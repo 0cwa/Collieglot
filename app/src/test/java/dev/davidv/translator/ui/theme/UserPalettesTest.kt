@@ -18,9 +18,11 @@
 package dev.davidv.translator.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UserPalettesTest {
@@ -93,6 +95,22 @@ class UserPalettesTest {
       assertEquals(scheme.surfaceContainerLow, pureBlack.surfaceContainerLow)
       assertEquals(scheme.surfaceContainerHigh, pureBlack.surfaceContainerHigh)
       assertEquals(scheme.onSurface, pureBlack.onSurface)
+      assertTrue(pureBlack.surfaceContainer.luminance() > pureBlack.background.luminance())
+    }
+  }
+
+  @Test
+  fun darkPalettesFollowMaterial3TonalSurfaceHierarchy() {
+    val darkSchemes = listOf(CollieDarkColorScheme) + UserPalettes.all.map { it.dark }
+
+    assertEquals(CollieDarkBackground, CollieDarkColorScheme.surface)
+    darkSchemes.forEach { scheme ->
+      assertEquals(scheme.background, scheme.surface)
+      assertTrue(scheme.surfaceContainerLowest.luminance() < scheme.background.luminance())
+      assertTrue(scheme.background.luminance() < scheme.surfaceContainerLow.luminance())
+      assertTrue(scheme.surfaceContainerLow.luminance() < scheme.surfaceContainer.luminance())
+      assertTrue(scheme.surfaceContainer.luminance() < scheme.surfaceContainerHigh.luminance())
+      assertTrue(scheme.surfaceContainerHigh.luminance() < scheme.surfaceContainerHighest.luminance())
     }
   }
 }

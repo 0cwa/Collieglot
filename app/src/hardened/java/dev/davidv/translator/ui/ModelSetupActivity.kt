@@ -82,6 +82,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import dev.davidv.translator.R
 import dev.davidv.translator.SettingsManager
+import dev.davidv.translator.TranslatorApplication
 import dev.davidv.translator.ipc.TranslationProviderService
 import dev.davidv.translator.models.HardenedModels
 import dev.davidv.translator.models.LanguageBundle
@@ -90,6 +91,8 @@ import dev.davidv.translator.models.ModelPack
 import dev.davidv.translator.ui.components.AppCard
 import dev.davidv.translator.ui.screens.AdvancedModeFilterChip
 import dev.davidv.translator.ui.theme.TranslatorTheme
+import dev.davidv.translator.ui.theme.appCanvasColor
+import dev.davidv.translator.ui.theme.appCardColor
 import dev.davidv.translator.ui.theme.resolveDarkTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -255,7 +258,8 @@ class ModelSetupActivity : ComponentActivity() {
     }
 
     setContent {
-      val settingsManager = remember { SettingsManager(applicationContext) }
+      val app = application as? TranslatorApplication
+      val settingsManager = remember(app) { app?.settingsManager ?: SettingsManager(applicationContext) }
       val settings by settingsManager.settings.collectAsState()
       TranslatorTheme(
         darkTheme = resolveDarkTheme(settings.themeMode),
@@ -653,7 +657,7 @@ private fun ModelSetupRoot(
   var pendingRemoval by remember { mutableStateOf<PendingRemoval?>(null) }
 
   Scaffold(
-    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    containerColor = appCanvasColor(),
     topBar = {
       TopAppBar(
         title = {
@@ -665,7 +669,7 @@ private fun ModelSetupRoot(
         },
         colors =
           TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = appCanvasColor(),
           ),
         navigationIcon = {
           IconButton(
@@ -1271,8 +1275,8 @@ private fun LanguageCatalogSetupView(
       shape = RoundedCornerShape(28.dp),
       colors =
         OutlinedTextFieldDefaults.colors(
-          focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-          unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+          focusedContainerColor = appCardColor(),
+          unfocusedContainerColor = appCardColor(),
           focusedBorderColor = MaterialTheme.colorScheme.primary,
           unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
         ),

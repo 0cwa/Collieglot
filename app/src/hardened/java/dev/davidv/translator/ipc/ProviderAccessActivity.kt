@@ -46,8 +46,10 @@ import androidx.compose.ui.unit.dp
 import dev.davidv.translator.BuildConfig
 import dev.davidv.translator.R
 import dev.davidv.translator.SettingsManager
+import dev.davidv.translator.TranslatorApplication
 import dev.davidv.translator.ui.components.AppCard
 import dev.davidv.translator.ui.theme.TranslatorTheme
+import dev.davidv.translator.ui.theme.appCanvasColor
 import dev.davidv.translator.ui.theme.resolveDarkTheme
 
 private data class ProviderAccessUiState(
@@ -69,7 +71,8 @@ class ProviderAccessActivity : ComponentActivity() {
     enableEdgeToEdge()
     refresh()
     setContent {
-      val settingsManager = remember { SettingsManager(applicationContext) }
+      val app = application as? TranslatorApplication
+      val settingsManager = remember(app) { app?.settingsManager ?: SettingsManager(applicationContext) }
       val settings by settingsManager.settings.collectAsState()
       TranslatorTheme(
         darkTheme = resolveDarkTheme(settings.themeMode),
@@ -130,13 +133,13 @@ private fun ProviderAccessScreen(
   onRevoke: () -> Unit,
 ) {
   Scaffold(
-    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    containerColor = appCanvasColor(),
     topBar = {
       TopAppBar(
         title = { Text(stringResource(R.string.provider_access_title)) },
         colors =
           TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = appCanvasColor(),
           ),
         navigationIcon = {
           IconButton(

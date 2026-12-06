@@ -84,6 +84,7 @@ import dev.davidv.translator.isWebUrl
 import dev.davidv.translator.localizedName
 import dev.davidv.translator.ui.components.LanguageSelectionRow
 import dev.davidv.translator.ui.theme.TranslatorTheme
+import dev.davidv.translator.ui.theme.appCanvasColor
 import dev.davidv.translator.ui.theme.resolveDarkTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -141,7 +142,7 @@ class BrowserActivity : ComponentActivity() {
         pureBlackDark = settings.pureBlackDark,
       ) {
         Surface(
-          color = MaterialTheme.colorScheme.background,
+          color = appCanvasColor(),
           modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
           BrowserScreen(
@@ -294,7 +295,7 @@ private fun BrowserScreen(
       modifier = Modifier.align(Alignment.TopCenter),
     ) {
       Surface(
-        color = MaterialTheme.colorScheme.background,
+        color = appCanvasColor(),
       ) {
         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
           LanguageSelectionRow(

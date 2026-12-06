@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import dev.davidv.translator.R
 import dev.davidv.translator.ui.components.AppCard
 import dev.davidv.translator.ui.theme.TranslatorTheme
+import dev.davidv.translator.ui.theme.appCanvasColor
 
 private data class Tip(
   val iconRes: Int,
@@ -111,13 +112,13 @@ private val sections =
 @Composable
 fun HowToUseScreen(onBack: () -> Unit) {
   Scaffold(
-    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    containerColor = appCanvasColor(),
     topBar = {
       TopAppBar(
         title = { Text(stringResource(R.string.howto_title)) },
         colors =
           TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = appCanvasColor(),
           ),
         navigationIcon = {
           IconButton(

@@ -107,6 +107,7 @@ import dev.davidv.translator.ui.components.AppCard
 import dev.davidv.translator.ui.components.PalettePicker
 import dev.davidv.translator.ui.theme.TranslatorTheme
 import dev.davidv.translator.ui.theme.UserPalettes
+import dev.davidv.translator.ui.theme.appCanvasColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.roundToInt
@@ -310,13 +311,13 @@ fun SettingsScreen(
       }
     }
   Scaffold(
-    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    containerColor = appCanvasColor(),
     topBar = {
       TopAppBar(
         title = { Text(stringResource(R.string.settings_title)) },
         colors =
           TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = appCanvasColor(),
           ),
         navigationIcon = {
           if (onBack != null) {

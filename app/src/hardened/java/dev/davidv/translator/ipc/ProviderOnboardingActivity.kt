@@ -46,10 +46,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.davidv.translator.R
 import dev.davidv.translator.SettingsManager
+import dev.davidv.translator.TranslatorApplication
 import dev.davidv.translator.ui.ModelSetupActivity
 import dev.davidv.translator.ui.components.AppCard
 import dev.davidv.translator.ui.languageLabel
 import dev.davidv.translator.ui.theme.TranslatorTheme
+import dev.davidv.translator.ui.theme.appCanvasColor
 import dev.davidv.translator.ui.theme.resolveDarkTheme
 
 private data class OnboardingUiState(
@@ -86,7 +88,8 @@ class ProviderOnboardingActivity : ComponentActivity() {
       return
     }
     setContent {
-      val settingsManager = remember { SettingsManager(applicationContext) }
+      val app = application as? TranslatorApplication
+      val settingsManager = remember(app) { app?.settingsManager ?: SettingsManager(applicationContext) }
       val settings by settingsManager.settings.collectAsState()
       TranslatorTheme(
         darkTheme = resolveDarkTheme(settings.themeMode),
@@ -271,7 +274,7 @@ private fun ProviderOnboardingScreen(
   onDismiss: () -> Unit,
 ) {
   Scaffold(
-    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    containerColor = appCanvasColor(),
   ) { paddingValues ->
     Box(
       modifier =

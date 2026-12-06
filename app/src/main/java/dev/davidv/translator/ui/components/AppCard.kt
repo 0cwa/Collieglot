@@ -24,21 +24,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.davidv.translator.ui.theme.LocalIsDarkTheme
+import dev.davidv.translator.ui.theme.appCardColor
 
 // Shared card surface across input/output, settings, and provider screens:
 // crisp border separation on the warm paper light canvas, tonal separation in dark mode.
 @Composable
 fun AppCard(
   modifier: Modifier = Modifier,
+  containerColor: Color = appCardColor(),
   content: @Composable () -> Unit,
 ) {
   val isDark = LocalIsDarkTheme.current
   Surface(
     modifier = modifier,
     shape = RoundedCornerShape(16.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    color = containerColor,
     border =
       if (isDark) {
         null

@@ -129,6 +129,8 @@ import dev.davidv.translator.ui.components.SamplePlaybackState
 import dev.davidv.translator.ui.components.SamplePlayer
 import dev.davidv.translator.ui.theme.AppLayout
 import dev.davidv.translator.ui.theme.LayoutDensity
+import dev.davidv.translator.ui.theme.appCanvasColor
+import dev.davidv.translator.ui.theme.appCardColor
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -846,7 +848,7 @@ fun LanguageAssetManagerScreen(
 
   if (showTopBar) {
     Scaffold(
-      containerColor = MaterialTheme.colorScheme.surfaceContainer,
+      containerColor = appCanvasColor(),
       topBar = {
         TopAppBar(
           title = {
@@ -858,7 +860,7 @@ fun LanguageAssetManagerScreen(
           },
           colors =
             TopAppBarDefaults.topAppBarColors(
-              containerColor = MaterialTheme.colorScheme.surfaceContainer,
+              containerColor = appCanvasColor(),
             ),
           navigationIcon = {
             if (onBack != null) {
@@ -1597,8 +1599,8 @@ private fun LanguageFilterField(
   val pillShape = RoundedCornerShape(28.dp)
   val fieldColors =
     OutlinedTextFieldDefaults.colors(
-      focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-      unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+      focusedContainerColor = appCardColor(),
+      unfocusedContainerColor = appCardColor(),
       focusedBorderColor = MaterialTheme.colorScheme.primary,
       unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
     )

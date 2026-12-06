@@ -67,6 +67,7 @@ import dev.davidv.translator.adblock.AdblockManager
 import dev.davidv.translator.ui.theme.AppLayout
 import dev.davidv.translator.ui.theme.LayoutDensity
 import dev.davidv.translator.ui.theme.TranslatorTheme
+import dev.davidv.translator.ui.theme.appCanvasColor
 import kotlinx.coroutines.flow.MutableStateFlow
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -102,7 +103,7 @@ fun NoLanguagesScreen(
   when (AppLayout.density) {
     LayoutDensity.Regular ->
       Scaffold(
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = appCanvasColor(),
         topBar = {
           TopAppBar(
             title = {
@@ -114,7 +115,7 @@ fun NoLanguagesScreen(
             },
             colors =
               TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                containerColor = appCanvasColor(),
               ),
             actions = {
               AdvancedModeFilterChip(
@@ -127,7 +128,7 @@ fun NoLanguagesScreen(
         },
         bottomBar = {
           Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = appCanvasColor(),
             tonalElevation = 0.dp,
           ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -185,7 +186,7 @@ fun NoLanguagesScreen(
 
     LayoutDensity.Compact ->
       Scaffold(
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = appCanvasColor(),
         topBar = {
           TopAppBar(
             title = {
@@ -198,7 +199,7 @@ fun NoLanguagesScreen(
             },
             colors =
               TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                containerColor = appCanvasColor(),
               ),
             actions = {
               TextButton(onClick = onDone, enabled = state.hasLanguages) {

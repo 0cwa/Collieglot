@@ -30,8 +30,10 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -111,6 +113,24 @@ internal val CollieLightColorScheme =
   )
 
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
+
+@Composable
+@ReadOnlyComposable
+fun appCanvasColor(): Color =
+  if (LocalIsDarkTheme.current) {
+    MaterialTheme.colorScheme.background
+  } else {
+    MaterialTheme.colorScheme.surfaceContainer
+  }
+
+@Composable
+@ReadOnlyComposable
+fun appCardColor(): Color =
+  if (LocalIsDarkTheme.current) {
+    MaterialTheme.colorScheme.surfaceContainer
+  } else {
+    MaterialTheme.colorScheme.surfaceContainerLowest
+  }
 
 @Composable
 fun resolveDarkTheme(themeMode: ThemeMode): Boolean =
