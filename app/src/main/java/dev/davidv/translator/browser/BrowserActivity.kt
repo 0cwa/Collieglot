@@ -42,7 +42,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -85,6 +84,8 @@ import dev.davidv.translator.isWebUrl
 import dev.davidv.translator.localizedName
 import dev.davidv.translator.ui.components.LanguageSelectionRow
 import dev.davidv.translator.ui.theme.TranslatorTheme
+import dev.davidv.translator.ui.theme.appCanvasColor
+import dev.davidv.translator.ui.theme.resolveDarkTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -134,9 +135,14 @@ class BrowserActivity : ComponentActivity() {
       assets.open("adblock-cosmetic.js").bufferedReader().use { it.readText() }
 
     setContent {
-      TranslatorTheme {
+      val settings by viewModel.settings.collectAsStateWithLifecycle()
+      TranslatorTheme(
+        darkTheme = resolveDarkTheme(settings.themeMode),
+        themePalette = settings.themePalette,
+        pureBlackDark = settings.pureBlackDark,
+      ) {
         Surface(
-          color = MaterialTheme.colorScheme.background,
+          color = appCanvasColor(),
           modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
           BrowserScreen(
@@ -199,7 +205,7 @@ private fun BrowserScreen(
   val languageMetadata by viewModel.languageMetadata.collectAsStateWithLifecycle()
   val url by viewModel.url.collectAsStateWithLifecycle()
   val settings by viewModel.settings.collectAsStateWithLifecycle()
-  val darkTheme = isSystemInDarkTheme()
+  val darkTheme = resolveDarkTheme(settings.themeMode)
 
   if (to == null) return
 
@@ -289,7 +295,7 @@ private fun BrowserScreen(
       modifier = Modifier.align(Alignment.TopCenter),
     ) {
       Surface(
-        color = MaterialTheme.colorScheme.background,
+        color = appCanvasColor(),
       ) {
         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
           LanguageSelectionRow(

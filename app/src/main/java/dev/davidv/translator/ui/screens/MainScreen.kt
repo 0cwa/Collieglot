@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -114,6 +115,7 @@ import dev.davidv.translator.ui.components.wordRangeAt
 import dev.davidv.translator.ui.theme.AppLayout
 import dev.davidv.translator.ui.theme.LayoutDensity
 import dev.davidv.translator.ui.theme.TranslatorTheme
+import dev.davidv.translator.ui.theme.appCanvasColor
 import kotlinx.coroutines.flow.SharedFlow
 import kotlin.math.roundToInt
 
@@ -122,6 +124,7 @@ fun MainScreen(
   // Navigation
   onSettings: () -> Unit,
   onLiveCamera: () -> Unit,
+  onManageLanguages: (() -> Unit)? = null,
   // Current state (read-only)
   input: String,
   inputTransliteration: String?,
@@ -218,7 +221,7 @@ fun MainScreen(
 
   Scaffold(
     modifier = Modifier.semantics { contentDescription = mainScreenDescription },
-    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    containerColor = appCanvasColor(),
     floatingActionButton = {
       when (launchMode) {
         LaunchMode.Normal -> {
@@ -234,12 +237,12 @@ fun MainScreen(
                 launchMode.reply(output.translated)
               },
               shape = FloatingActionButtonDefaults.smallShape,
-              modifier = Modifier.size(30.dp),
+              modifier = Modifier.size(48.dp),
             ) {
               Icon(
                 painterResource(id = R.drawable.check),
                 contentDescription = stringResource(R.string.a11y_replace_text),
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(24.dp),
               )
             }
           }
@@ -274,10 +277,10 @@ fun MainScreen(
             showAutoOption = !settings.disableCLD,
             drawable =
               if (launchMode == LaunchMode.Normal) {
-                Pair("Settings", R.drawable.settings)
+                Pair(stringResource(R.string.a11y_settings), R.drawable.settings)
               } else {
                 Pair(
-                  "Expand",
+                  stringResource(R.string.a11y_expand_full_screen),
                   R.drawable.open_in_full,
                 )
               },
@@ -287,6 +290,7 @@ fun MainScreen(
               } else {
                 { onMessage(TranslatorMessage.ChangeLaunchMode(LaunchMode.Normal)) }
               },
+            onManageLanguages = if (launchMode == LaunchMode.Normal) onManageLanguages else null,
           )
         }
 
@@ -298,6 +302,7 @@ fun MainScreen(
         ) {
           val parentHeight = maxHeight
           val parentHeightPx = with(LocalDensity.current) { parentHeight.toPx() }
+          val isWideLayout = maxWidth >= 600.dp && launchMode == LaunchMode.Normal
           // Only ever read from measure/drag lambdas: reading it during composition
           // would recompose both cards (and the interop EditText) on every drag frame.
           // Only the full screen remembers the split: popups are a fraction of the screen
@@ -312,125 +317,283 @@ fun MainScreen(
               )
             }
 
-          Column(
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            // The detected-language prompt is an input modifier, so it lives at
-            // the bottom of the input card; in image mode (no input card) it
-            // sits directly under the image instead. A popup's input card is too
-            // short to share with it, so popups draw it outside their bounds
-            // (TranslatorApp) and none is drawn here.
-            val detectedLanguageSection: (@Composable () -> Unit)? =
-              if (launchMode == LaunchMode.Normal) {
-                {
-                  Box(modifier = Modifier.testTag("export-section:Detected language")) {
-                    DetectedLanguageSection(
-                      detectedLanguage = detectedLanguage,
-                      from = from,
-                      languageState = languageState,
-                      onMessage = onMessage,
-                      downloads = downloads,
-                      isAutoSource = isAutoSource,
-                      onEvent = { event ->
-                        when (event) {
-                          is LanguageEvent.Download -> onDownload(DownloadRequest.Core(event.language))
-                          is LanguageEvent.Cancel -> onCancelDownload(DownloadId.Core(event.language))
-                          else -> Log.e("MainScreen", "Got unexpected event: $event")
-                        }
-                      },
-                    )
-                  }
-                }
-              } else {
-                null
-              }
-
-            if (displayImage != null) {
-              Box(modifier = Modifier.fillMaxWidth()) {
-                ImageDisplaySection(
-                  displayImage = displayImage,
-                  originalImage = originalImage,
-                  showOriginal = showOriginal,
-                  isProcessing = isImageProcessing,
-                  detectedRegions = detectedRegions,
-                  wordSelection = imageWordSelection,
-                  maxHeight = parentHeight * 0.85f,
-                  onDictionaryLookup = { word, language ->
-                    onMessage(TranslatorMessage.DictionaryLookup(word, language))
-                  },
-                  onEditAsText = { text, language -> onMessage(TranslatorMessage.EditAsText(text, language)) },
-                  modifier = Modifier.fillMaxWidth().testTag("export-section:Image"),
-                )
-                Row(
-                  modifier =
-                    Modifier
-                      .align(Alignment.TopEnd)
-                      .padding(8.dp),
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  if (from.code == "ja") {
-                    JapaneseOcrModeToggle(
-                      readingOrder = ocrReadingOrder,
-                      onMessage = onMessage,
-                    )
-                  }
-                  if (originalImage != null) {
-                    ActionPillButton(
-                      iconRes = R.drawable.flip,
-                      contentDescription =
-                        if (showOriginal) {
-                          stringResource(
-                            R.string.a11y_show_translated_image,
-                          )
-                        } else {
-                          stringResource(R.string.a11y_show_original_image)
-                        },
-                      showBackdrop = true,
-                      onClick = { showOriginal = !showOriginal },
-                    )
-                  }
-                  ShareImage(onMessage)
-                  ClearInput(
+          // The detected-language prompt is an input modifier, so it lives at
+          // the bottom of the input card; in image mode (no input card) it
+          // sits directly under the image instead. A popup's input card is too
+          // short to share with it, so popups draw it outside their bounds
+          // (TranslatorApp) and none is drawn here.
+          val detectedLanguageSection: (@Composable () -> Unit)? =
+            if (launchMode == LaunchMode.Normal) {
+              {
+                Box(modifier = Modifier.testTag("export-section:Detected language")) {
+                  DetectedLanguageSection(
+                    detectedLanguage = detectedLanguage,
+                    from = from,
+                    languageState = languageState,
                     onMessage = onMessage,
-                    showBackdrop = true,
+                    downloads = downloads,
+                    isAutoSource = isAutoSource,
+                    onEvent = { event ->
+                      when (event) {
+                        is LanguageEvent.Download -> onDownload(DownloadRequest.Core(event.language))
+                        is LanguageEvent.Cancel -> onCancelDownload(DownloadId.Core(event.language))
+                        else -> Log.e("MainScreen", "Got unexpected event: $event")
+                      }
+                    },
                   )
                 }
               }
-              detectedLanguageSection?.invoke()
+            } else {
+              null
             }
 
-            if (!showOnlyOutputInReadonlyModal && displayImage == null) {
-              val isOtherAudioActive = speech.target.let { it != null && it != SpeechTarget.INPUT }
-              val canSpeakInput =
-                input.isNotBlank() && languageState.availabilityFor(from)?.ttsFiles == true && !isOtherAudioActive
-              InputSection(
-                input = input,
-                inputTransliteration = inputTransliteration,
-                from = from,
-                onMessage = onMessage,
-                focusController = inputFocusController,
-                fontFactor = settings.fontFactor,
-                showTransliteration = settings.showTransliterationOnInput,
-                canInputDict = canInputDict,
-                inputDictMode = inputDictMode,
-                onToggleInputDict = { inputDictMode = !inputDictMode },
-                canSpeakInput = canSpeakInput,
-                isInputAudioPlaying = speech == SpeechState.Playing(SpeechTarget.INPUT),
-                isInputAudioLoading = speech == SpeechState.Loading(SpeechTarget.INPUT),
-                sourceTtsPlaybackSpeed = sourceTtsPlaybackSpeed,
-                selectedSourceTtsVoiceName = selectedSourceTtsVoiceName,
-                availableSourceTtsVoices = availableSourceTtsVoices,
-                onSourceTtsPlaybackSpeedChange = onSourceTtsPlaybackSpeedChange,
-                onSourceTtsVoiceSelected = onSourceTtsVoiceSelected,
-                onSpeakInput = onSpeakInput,
-                onStopAudio = onStopAudio,
-                showSourceRow = launchMode == LaunchMode.Normal,
-                sourceActions = sourceActions,
-                onCameraClick = onLiveCamera,
-                screenTranslateEnabled = settings.experimentalScreenTranslate,
-                isAutoSource = isAutoSource,
-                detectedSection = detectedLanguageSection,
-                modifier =
+          val renderInputCard: @Composable (Modifier) -> Unit = { cardModifier ->
+            val isOtherAudioActive = speech.target.let { it != null && it != SpeechTarget.INPUT }
+            val canSpeakInput =
+              input.isNotBlank() && languageState.availabilityFor(from)?.ttsFiles == true && !isOtherAudioActive
+            InputSection(
+              input = input,
+              inputTransliteration = inputTransliteration,
+              from = from,
+              onMessage = onMessage,
+              focusController = inputFocusController,
+              fontFactor = settings.fontFactor,
+              showTransliteration = settings.showTransliterationOnInput,
+              canInputDict = canInputDict,
+              inputDictMode = inputDictMode,
+              onToggleInputDict = { inputDictMode = !inputDictMode },
+              canSpeakInput = canSpeakInput,
+              isInputAudioPlaying = speech == SpeechState.Playing(SpeechTarget.INPUT),
+              isInputAudioLoading = speech == SpeechState.Loading(SpeechTarget.INPUT),
+              sourceTtsPlaybackSpeed = sourceTtsPlaybackSpeed,
+              selectedSourceTtsVoiceName = selectedSourceTtsVoiceName,
+              availableSourceTtsVoices = availableSourceTtsVoices,
+              onSourceTtsPlaybackSpeedChange = onSourceTtsPlaybackSpeedChange,
+              onSourceTtsVoiceSelected = onSourceTtsVoiceSelected,
+              onSpeakInput = onSpeakInput,
+              onStopAudio = onStopAudio,
+              showSourceRow = launchMode == LaunchMode.Normal,
+              sourceActions = sourceActions,
+              onCameraClick = onLiveCamera,
+              screenTranslateEnabled = settings.experimentalScreenTranslate,
+              isAutoSource = isAutoSource,
+              detectedSection = detectedLanguageSection,
+              modifier = cardModifier.testTag("export-section:Input"),
+            )
+          }
+
+          val renderOutputCard: @Composable (Modifier) -> Unit = { cardModifier ->
+            Box(
+              modifier = cardModifier.testTag("export-section:Output"),
+            ) {
+              TranslationField(
+                text = output,
+                modifier = Modifier.fillMaxSize(),
+                label = to.localizedName(),
+                header =
+                  if (settings.multiTargetEnabled) {
+                    {
+                      TargetTabsHeader(
+                        tabs = targetTabs,
+                        active = to,
+                        candidates =
+                          languageState.allLanguages().filter { x ->
+                            x != from && x !in targetTabs &&
+                              (languageState.availabilityFor(x)?.hasFromEnglish == true || x.isEnglish)
+                          },
+                        showAdd = true,
+                        onSwitch = { onMessage(TranslatorMessage.ToLang(it)) },
+                        onAdd = { onMessage(TranslatorMessage.AddTab(it)) },
+                        onRemove = { onMessage(TranslatorMessage.RemoveTab(it)) },
+                      )
+                    }
+                  } else {
+                    null
+                  },
+                textStyle =
+                  MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = (MaterialTheme.typography.bodyLarge.fontSize * settings.fontFactor),
+                    lineHeight = (MaterialTheme.typography.bodyLarge.lineHeight * settings.fontFactor),
+                  ),
+                onDictionaryLookup = {
+                  onMessage(TranslatorMessage.DictionaryLookup(it, to))
+                },
+                onAlternatives =
+                  if (output?.alternatives?.isNotEmpty() == true) {
+                    { start, end ->
+                      val wa =
+                        output?.alternatives?.firstOrNull {
+                          start < it.tgtEnd.toInt() && end > it.tgtBegin.toInt()
+                        }
+                      alternativesTarget =
+                        wa?.let { AlternativesTarget(it.tgtBegin.toInt(), it.tgtEnd.toInt(), it.options) }
+                    }
+                  } else {
+                    null
+                  },
+                hasAlternatives =
+                  if (output?.alternatives?.isNotEmpty() == true) {
+                    { start, end ->
+                      output?.alternatives?.any {
+                        start < it.tgtEnd.toInt() && end > it.tgtBegin.toInt()
+                      } == true
+                    }
+                  } else {
+                    null
+                  },
+                highlightRange =
+                  alternativesTarget?.let { it.wordBegin until it.wordEnd },
+                tapMode = outputTapMode,
+                onToggleAlternativesMode = {
+                  outputTapMode =
+                    if (outputTapMode == OutputTapMode.Alternatives) {
+                      OutputTapMode.None
+                    } else {
+                      OutputTapMode.Alternatives
+                    }
+                  alternativesTarget = null
+                },
+                onToggleDictionaryMode = {
+                  outputTapMode =
+                    if (outputTapMode == OutputTapMode.Dictionary) {
+                      OutputTapMode.None
+                    } else {
+                      OutputTapMode.Dictionary
+                    }
+                  alternativesTarget = null
+                },
+                dictionaryAvailable = hasTargetDictionary,
+                onDictionaryUnavailable = {
+                  Toast
+                    .makeText(context, context.getString(R.string.feature_unavailable_dictionary), Toast.LENGTH_SHORT)
+                    .show()
+                },
+                speakerAvailable = languageState.availabilityFor(to)?.ttsFiles == true,
+                onSpeakerUnavailable = {
+                  Toast
+                    .makeText(context, context.getString(R.string.feature_unavailable_tts), Toast.LENGTH_SHORT)
+                    .show()
+                },
+                onWordTap = { offset ->
+                  when (outputTapMode) {
+                    OutputTapMode.Alternatives -> {
+                      val text = output?.translated
+                      val wa =
+                        output?.alternatives?.firstOrNull {
+                          offset >= it.tgtBegin.toInt() && offset < it.tgtEnd.toInt()
+                        }
+                      alternativesTarget =
+                        when {
+                          wa != null ->
+                            AlternativesTarget(wa.tgtBegin.toInt(), wa.tgtEnd.toInt(), wa.options)
+
+                          text != null ->
+                            wordRangeAt(text, offset)?.let {
+                              AlternativesTarget(it.first, it.last + 1, emptyList())
+                            }
+
+                          else -> null
+                        }
+                    }
+
+                    OutputTapMode.Dictionary -> {
+                      val word = output?.translated?.let { wordAt(it, offset) }
+                      if (!word.isNullOrBlank()) {
+                        onMessage(TranslatorMessage.DictionaryLookup(word, to))
+                      }
+                    }
+
+                    OutputTapMode.None -> {}
+                  }
+                },
+                isAudioPlaying = speech == SpeechState.Playing(SpeechTarget.OUTPUT),
+                isAudioLoading = speech == SpeechState.Loading(SpeechTarget.OUTPUT),
+                speechPlaybackSpeed = targetTtsPlaybackSpeed,
+                selectedVoiceName = selectedTtsVoiceName,
+                availableVoices = availableTtsVoices,
+                onSpeak = {
+                  if (speech.target == SpeechTarget.OUTPUT) {
+                    onStopAudio()
+                  } else {
+                    output?.translated?.takeIf { it.isNotBlank() }?.let { translatedText ->
+                      onSpeakOutput(translatedText, to)
+                    }
+                  }
+                },
+                onSpeechPlaybackSpeedChange = onTtsPlaybackSpeedChange,
+                onVoiceSelected = onTtsVoiceSelected,
+              )
+            }
+          }
+
+          if (isWideLayout && displayImage == null && !showOnlyOutputInReadonlyModal) {
+            Row(
+              modifier = Modifier.fillMaxSize(),
+              horizontalArrangement = Arrangement.spacedBy(dimens.sectionSpacing),
+            ) {
+              renderInputCard(Modifier.weight(1f).fillMaxHeight())
+              renderOutputCard(Modifier.weight(1f).fillMaxHeight())
+            }
+          } else {
+            Column(
+              modifier = Modifier.fillMaxSize(),
+            ) {
+              if (displayImage != null) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                  ImageDisplaySection(
+                    displayImage = displayImage,
+                    originalImage = originalImage,
+                    showOriginal = showOriginal,
+                    isProcessing = isImageProcessing,
+                    detectedRegions = detectedRegions,
+                    wordSelection = imageWordSelection,
+                    maxHeight = parentHeight * 0.85f,
+                    onDictionaryLookup = { word, language ->
+                      onMessage(TranslatorMessage.DictionaryLookup(word, language))
+                    },
+                    onEditAsText = { text, language -> onMessage(TranslatorMessage.EditAsText(text, language)) },
+                    modifier = Modifier.fillMaxWidth().testTag("export-section:Image"),
+                  )
+                  Row(
+                    modifier =
+                      Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    if (from.code == "ja") {
+                      JapaneseOcrModeToggle(
+                        readingOrder = ocrReadingOrder,
+                        onMessage = onMessage,
+                      )
+                    }
+                    if (originalImage != null) {
+                      ActionPillButton(
+                        iconRes = R.drawable.flip,
+                        contentDescription =
+                          if (showOriginal) {
+                            stringResource(
+                              R.string.a11y_show_translated_image,
+                            )
+                          } else {
+                            stringResource(R.string.a11y_show_original_image)
+                          },
+                        showBackdrop = true,
+                        onClick = { showOriginal = !showOriginal },
+                      )
+                    }
+                    ShareImage(onMessage)
+                    ClearInput(
+                      onMessage = onMessage,
+                      showBackdrop = true,
+                    )
+                  }
+                }
+                detectedLanguageSection?.invoke()
+              }
+
+              if (!showOnlyOutputInReadonlyModal && displayImage == null) {
+                renderInputCard(
                   Modifier
                     .fillMaxWidth()
                     .layout { measurable, constraints ->
@@ -441,37 +604,34 @@ fun MainScreen(
                           constraints.copy(minHeight = height, maxHeight = height),
                         )
                       layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-                    }
-                    .testTag("export-section:Input"),
-              )
-              // A tiny screen has no height to spare for a drag band, and its
-              // keypad users can't drag anyway, so the split stays at half.
-              when (layoutDensity) {
-                LayoutDensity.Regular ->
-                  SplitHandle(
-                    onDrag = { delta ->
-                      splitFraction.floatValue =
-                        InputSplit(splitFraction.floatValue).dragged(delta / parentHeightPx).fraction
                     },
-                    onDragStopped = {
-                      if (launchMode == LaunchMode.Normal) {
-                        onInputSplitChange(InputSplit(splitFraction.floatValue))
-                      }
-                    },
-                  )
+                )
+                // A tiny screen has no height to spare for a drag band, and its
+                // keypad users can't drag anyway, so the split stays at half.
+                when (layoutDensity) {
+                  LayoutDensity.Regular ->
+                    SplitHandle(
+                      onDrag = { delta ->
+                        splitFraction.floatValue =
+                          InputSplit(splitFraction.floatValue).dragged(delta / parentHeightPx).fraction
+                      },
+                      onDragStopped = {
+                        if (launchMode == LaunchMode.Normal) {
+                          onInputSplitChange(InputSplit(splitFraction.floatValue))
+                        }
+                      },
+                    )
 
-                LayoutDensity.Compact -> Spacer(modifier = Modifier.height(dimens.sectionSpacing))
+                  LayoutDensity.Compact -> Spacer(modifier = Modifier.height(dimens.sectionSpacing))
+                }
               }
-            }
 
-            // With an image the translation is shown in the image itself, so hide the output text
-            // field too (the input is already hidden above).
-            if (showOnlyOutputInReadonlyModal || displayImage == null) {
-              Box(
-                modifier =
+              // With an image the translation is shown in the image itself, so hide the output text
+              // field too (the input is already hidden above).
+              if (showOnlyOutputInReadonlyModal || displayImage == null) {
+                renderOutputCard(
                   Modifier
                     .fillMaxWidth()
-                    .testTag("export-section:Output")
                     .let { m ->
                       if (displayImage == null) {
                         m.weight(1f, fill = true)
@@ -479,143 +639,6 @@ fun MainScreen(
                         m.height(parentHeight * 0.5f)
                       }
                     },
-              ) {
-                TranslationField(
-                  text = output,
-                  modifier = Modifier.fillMaxSize(),
-                  label = to.localizedName(),
-                  header =
-                    if (settings.multiTargetEnabled) {
-                      {
-                        TargetTabsHeader(
-                          tabs = targetTabs,
-                          active = to,
-                          candidates =
-                            languageState.allLanguages().filter { x ->
-                              x != from && x !in targetTabs &&
-                                (languageState.availabilityFor(x)?.hasFromEnglish == true || x.isEnglish)
-                            },
-                          showAdd = true,
-                          onSwitch = { onMessage(TranslatorMessage.ToLang(it)) },
-                          onAdd = { onMessage(TranslatorMessage.AddTab(it)) },
-                          onRemove = { onMessage(TranslatorMessage.RemoveTab(it)) },
-                        )
-                      }
-                    } else {
-                      null
-                    },
-                  textStyle =
-                    MaterialTheme.typography.bodyLarge.copy(
-                      fontSize = (MaterialTheme.typography.bodyLarge.fontSize * settings.fontFactor),
-                      lineHeight = (MaterialTheme.typography.bodyLarge.lineHeight * settings.fontFactor),
-                    ),
-                  onDictionaryLookup = {
-                    onMessage(TranslatorMessage.DictionaryLookup(it, to))
-                  },
-                  onAlternatives =
-                    if (output?.alternatives?.isNotEmpty() == true) {
-                      { start, end ->
-                        val wa =
-                          output?.alternatives?.firstOrNull {
-                            start < it.tgtEnd.toInt() && end > it.tgtBegin.toInt()
-                          }
-                        alternativesTarget =
-                          wa?.let { AlternativesTarget(it.tgtBegin.toInt(), it.tgtEnd.toInt(), it.options) }
-                      }
-                    } else {
-                      null
-                    },
-                  hasAlternatives =
-                    if (output?.alternatives?.isNotEmpty() == true) {
-                      { start, end ->
-                        output?.alternatives?.any {
-                          start < it.tgtEnd.toInt() && end > it.tgtBegin.toInt()
-                        } == true
-                      }
-                    } else {
-                      null
-                    },
-                  highlightRange =
-                    alternativesTarget?.let { it.wordBegin until it.wordEnd },
-                  tapMode = outputTapMode,
-                  onToggleAlternativesMode = {
-                    outputTapMode =
-                      if (outputTapMode == OutputTapMode.Alternatives) {
-                        OutputTapMode.None
-                      } else {
-                        OutputTapMode.Alternatives
-                      }
-                    alternativesTarget = null
-                  },
-                  onToggleDictionaryMode = {
-                    outputTapMode =
-                      if (outputTapMode == OutputTapMode.Dictionary) {
-                        OutputTapMode.None
-                      } else {
-                        OutputTapMode.Dictionary
-                      }
-                    alternativesTarget = null
-                  },
-                  dictionaryAvailable = hasTargetDictionary,
-                  onDictionaryUnavailable = {
-                    Toast
-                      .makeText(context, context.getString(R.string.feature_unavailable_dictionary), Toast.LENGTH_SHORT)
-                      .show()
-                  },
-                  speakerAvailable = languageState.availabilityFor(to)?.ttsFiles == true,
-                  onSpeakerUnavailable = {
-                    Toast
-                      .makeText(context, context.getString(R.string.feature_unavailable_tts), Toast.LENGTH_SHORT)
-                      .show()
-                  },
-                  onWordTap = { offset ->
-                    when (outputTapMode) {
-                      OutputTapMode.Alternatives -> {
-                        val text = output?.translated
-                        val wa =
-                          output?.alternatives?.firstOrNull {
-                            offset >= it.tgtBegin.toInt() && offset < it.tgtEnd.toInt()
-                          }
-                        alternativesTarget =
-                          when {
-                            wa != null ->
-                              AlternativesTarget(wa.tgtBegin.toInt(), wa.tgtEnd.toInt(), wa.options)
-
-                            text != null ->
-                              wordRangeAt(text, offset)?.let {
-                                AlternativesTarget(it.first, it.last + 1, emptyList())
-                              }
-
-                            else -> null
-                          }
-                      }
-
-                      OutputTapMode.Dictionary -> {
-                        val word = output?.translated?.let { wordAt(it, offset) }
-                        if (!word.isNullOrBlank()) {
-                          onMessage(TranslatorMessage.DictionaryLookup(word, to))
-                        }
-                      }
-
-                      OutputTapMode.None -> {}
-                    }
-                  },
-                  isAudioPlaying = speech == SpeechState.Playing(SpeechTarget.OUTPUT),
-                  isAudioLoading = speech == SpeechState.Loading(SpeechTarget.OUTPUT),
-                  speechPlaybackSpeed = targetTtsPlaybackSpeed,
-                  selectedVoiceName = selectedTtsVoiceName,
-                  availableVoices = availableTtsVoices,
-                  onSpeak = {
-                    if (speech.target == SpeechTarget.OUTPUT) {
-                      onStopAudio()
-                    } else {
-                      output?.translated?.takeIf { it.isNotBlank() }?.let { translatedText ->
-                        onSpeakOutput(translatedText, to)
-                      }
-                    }
-                  },
-                  onSpeechPlaybackSpeedChange = onTtsPlaybackSpeedChange,
-                  onVoiceSelected = onTtsVoiceSelected,
                 )
               }
             }

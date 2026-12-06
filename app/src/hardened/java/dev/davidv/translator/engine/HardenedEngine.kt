@@ -7,23 +7,35 @@ import uniffi.bindings.VerifiedNativeEngine as NativeEngine
 
 /** The caller selects an approved pack; paths come exclusively from its lease. */
 internal object HardenedEngine {
-    fun open(lease: ModelGenerationStore.Lease): VerifiedEngine = VerifiedEngine.load(lease, UniFfiLoader)
+  fun open(lease: ModelGenerationStore.Lease): VerifiedEngine = VerifiedEngine.load(lease, UniFfiLoader)
 }
 
 private class Cancellation(val handle: VerifiedCancellation) : NativeCancellation {
-    override fun cancel() = handle.cancel()
-    override fun close() = handle.close()
+  override fun cancel() = handle.cancel()
+
+  override fun close() = handle.close()
 }
 
 private object UniFfiLoader : VerifiedNativeLoader {
-    override fun load(generationDirectory: String): VerifiedNativeEngine {
-        val handle = try { NativeEngine.load(generationDirectory) }
-        catch (_: VerifiedEngineException.Load) { throw NativeLoadRejected() }
-        return object : VerifiedNativeEngine {
-            override fun cancellation(): NativeCancellation = Cancellation(VerifiedCancellation())
-            override fun translate(text: String, cancellation: NativeCancellation): String? =
-                handle.translate(text, (cancellation as Cancellation).handle)
-            override fun destroy() { handle.shutdown(); handle.close() }
-        }
+  override fun load(generationDirectory: String): VerifiedNativeEngine {
+    val handle =
+      try {
+        NativeEngine.load(generationDirectory)
+      } catch (_: VerifiedEngineException.Load) {
+        throw NativeLoadRejected()
+      }
+    return object : VerifiedNativeEngine {
+      override fun cancellation(): NativeCancellation = Cancellation(VerifiedCancellation())
+
+      override fun translate(
+        text: String,
+        cancellation: NativeCancellation,
+      ): String? = handle.translate(text, (cancellation as Cancellation).handle)
+
+      override fun destroy() {
+        handle.shutdown()
+        handle.close()
+      }
     }
+  }
 }

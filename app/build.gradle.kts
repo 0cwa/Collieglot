@@ -1,4 +1,10 @@
 import groovy.json.JsonSlurper
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 
@@ -55,8 +61,8 @@ android {
     applicationId = if (collieglotProduction) "org.collieglot.translator" else "dev.davidv.translator"
     minSdk = 23
     targetSdk = 36
-    versionCode = if (collieglotProduction) 3 else 32
-    versionName = if (collieglotProduction) "0.2.0" else "0.8.7"
+    versionCode = if (collieglotProduction) 4 else 32
+    versionName = if (collieglotProduction) "0.3.0" else "0.8.7"
     manifestPlaceholders["collieglotAppLabel"] = if (collieglotProduction) "@string/collieglot_name" else "@string/hardened_app_name"
     buildConfigField("String", "TRANSLATION_CLIENT_PACKAGE", buildConfigString("im.collie.app.trailblazer"))
     buildConfigField("String", "TRANSLATION_CLIENT_SIGNER_SHA256", buildConfigString(translationClientSigner))
@@ -171,6 +177,51 @@ android {
   }
 }
 
+abstract class GenerateShortcutsTask : DefaultTask() {
+  @get:Input
+  abstract val targetPackage: Property<String>
+
+  @get:OutputDirectory
+  abstract val outputDir: DirectoryProperty
+
+  @TaskAction
+  fun generate() {
+    val xmlDir = File(outputDir.get().asFile, "xml")
+    xmlDir.mkdirs()
+    File(xmlDir, "shortcuts.xml").writeText(
+      """<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut
+    android:shortcutId="live_camera"
+    android:enabled="true"
+    android:icon="@drawable/camera"
+    android:shortcutShortLabel="@string/shortcut_live_camera_short"
+    android:shortcutLongLabel="@string/shortcut_live_camera_long">
+    <intent
+      android:action="dev.davidv.translator.OPEN_LIVE_CAMERA"
+      android:targetPackage="${targetPackage.get()}"
+      android:targetClass="dev.davidv.translator.MainActivity" />
+  </shortcut>
+</shortcuts>
+""",
+    )
+  }
+}
+
+androidComponents {
+  onVariants { variant ->
+    val capitalizedName = variant.name.replaceFirstChar { it.uppercase() }
+    val generateShortcuts =
+      tasks.register<GenerateShortcutsTask>("generate${capitalizedName}Shortcuts") {
+        targetPackage.set(variant.applicationId)
+      }
+    variant.sources.res?.addGeneratedSourceDirectory(
+      generateShortcuts,
+      GenerateShortcutsTask::outputDir,
+    )
+  }
+}
+
 val bindingsRootDir = file("src/main/bindings")
 val bindingsBindgenRootDir = file("bindings-bindgen")
 val jniLibsRootDir = file("src/main/jniLibs")
@@ -238,8 +289,8 @@ val abiToCargoTarget =
   )
 
 val cargoProfileArgs = listOf("--release")
-val bindingsFeatureArgs =
-  if (hardenedProfile) listOf("--no-default-features", "--features", "default-runtime") else emptyList()
+// Keep default Cargo features (including "dictionary") enabled in hardened builds.
+val bindingsFeatureArgs = emptyList<String>()
 data class CargoTools(val rustc: Provider<String>, val cargo: Provider<String>, val ndk: Provider<String>)
 
 fun cargoTools(root: File) = CargoTools(

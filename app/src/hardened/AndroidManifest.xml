@@ -1,54 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
-  <queries tools:node="removeAll" />
-  <uses-permission android:name="android.permission.INTERNET" />
-  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
-  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
-  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
-  <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:node="remove" />
-  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" tools:node="remove" />
-  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" tools:node="remove" />
-  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
-  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove" />
-  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" tools:node="remove" />
-  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
-  <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
-  <uses-permission android:name="android.permission.FLASHLIGHT" tools:node="remove" />
-  <uses-feature android:name="android.hardware.camera" tools:node="remove" />
-  <application android:name="android.app.Application" android:label="${collieglotAppLabel}" android:theme="@style/Theme.Collieglot" android:allowBackup="false" android:usesCleartextTraffic="false" tools:replace="android:name,android:label,android:theme,android:allowBackup,android:usesCleartextTraffic" tools:remove="android:dataExtractionRules,android:fullBackupContent,android:requestLegacyExternalStorage">
-    <provider android:name="androidx.core.content.FileProvider" tools:node="remove" />
-    <activity android:name=".ProcessTextActivity" tools:node="remove" />
-    <activity android:name=".MainActivity" tools:node="remove" />
-    <activity-alias android:name=".MainActivityBrowser" tools:node="remove" />
-    <activity android:name=".browser.BrowserActivity" tools:node="remove" />
-    <activity android:name=".ui.components.AppCropActivity" tools:node="remove" />
-    <activity android:name=".ui.components.DocAlignActivity" tools:node="remove" />
-    <activity android:name=".TranslatorTtsDataActivity" tools:node="remove" />
-    <activity android:name=".TranslatorTtsSettingsRelayActivity" tools:node="remove" />
-    <activity android:name=".screenTranslate.ScreenCaptureRequestActivity" tools:node="remove" />
-    <service android:name=".screenTranslate.ScreenTranslateService" tools:node="remove" />
-    <service android:name=".DownloadService" tools:node="remove" />
-    <service android:name=".DocumentTranslationService" tools:node="remove" />
-    <service android:name=".TranslationApiService" tools:node="remove" />
-    <receiver android:name=".TapToTranslateDismissReceiver" tools:node="remove" />
-    <receiver android:name=".BootReceiver" tools:node="remove" />
-    <service android:name=".QuickTranslateTileService" tools:node="remove" tools:ignore="NewApi" />
-    <service android:name=".screenTranslate.LiveScreenTileService" tools:node="remove" tools:ignore="NewApi" />
+  <application
+    android:name=".HardenedTranslatorApplication"
+    android:label="${collieglotAppLabel}"
+    android:theme="@style/Theme.Collieglot"
+    android:allowBackup="false"
+    android:usesCleartextTraffic="false"
+    tools:replace="android:name,android:label,android:theme,android:allowBackup,android:usesCleartextTraffic"
+    tools:remove="android:dataExtractionRules,android:fullBackupContent">
+    <activity-alias
+      android:name=".MainActivityBrowser"
+      android:targetActivity=".MainActivity"
+      android:enabled="false"
+      tools:replace="android:enabled" />
+    <!-- Legacy unauthenticated AIDL service stays disabled; Collieglot uses ipc.TranslationProviderService. -->
     <service android:name=".AidlTranslationService" tools:node="remove" />
-    <service android:name=".TranslatorTtsService" tools:node="remove" />
-    <service android:name=".accessibilityOverlay.TranslatorAccessibilityService" tools:node="remove" tools:ignore="NewApi" />
-    <service android:name=".assistantOverlay.TranslatorVoiceInteractionService" tools:node="remove" />
-    <service android:name=".assistantOverlay.TranslatorVoiceInteractionSessionService" tools:node="remove" />
-    <service android:name=".assistantOverlay.TranslatorRecognitionService" tools:node="remove" />
-    <service android:name="androidx.camera.core.impl.MetadataHolderService" tools:node="remove" tools:ignore="Instantiatable" />
-    <provider android:name="androidx.startup.InitializationProvider" tools:node="remove" />
-    <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" tools:node="remove" />
-    <activity android:name=".ui.ModelSetupActivity" android:exported="false" android:excludeFromRecents="true" />
-    <activity android:name=".privacy.HardenedActivity" android:theme="@style/Theme.Collieglot.Starting" android:exported="true" android:excludeFromRecents="true" android:persistableMode="persistNever">
-      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
-    </activity>
-    <activity android:name=".privacy.ImportActivity" android:exported="true" android:noHistory="true" android:excludeFromRecents="true" android:taskAffinity="" android:persistableMode="persistNever">
-      <intent-filter><action android:name="android.intent.action.PROCESS_TEXT" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" /></intent-filter>
-    </activity>
+    <activity
+      android:name=".ui.ModelSetupActivity"
+      android:exported="false"
+      android:excludeFromRecents="true" />
+    <activity
+      android:name=".privacy.HardenedActivity"
+      android:theme="@style/Theme.Collieglot.Starting"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:persistableMode="persistNever" />
+    <activity
+      android:name=".privacy.ImportActivity"
+      android:exported="false"
+      android:noHistory="true"
+      android:excludeFromRecents="true"
+      android:taskAffinity=""
+      android:persistableMode="persistNever" />
   </application>
 </manifest>

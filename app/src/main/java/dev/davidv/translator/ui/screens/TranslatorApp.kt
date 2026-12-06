@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -51,7 +50,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -97,6 +95,8 @@ import dev.davidv.translator.ui.components.DetectedLanguageSection
 import dev.davidv.translator.ui.components.DocumentConfigureSheet
 import dev.davidv.translator.ui.components.LanguageEvent
 import dev.davidv.translator.ui.components.PopupWithAttachment
+import dev.davidv.translator.ui.theme.TranslatorTheme
+import dev.davidv.translator.ui.theme.resolveDarkTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -166,7 +166,7 @@ fun openDocumentPath(
       setDataAndType(uri, mimeType)
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-  startActivity(context, Intent.createChooser(intent, "Open translated document"), null)
+  startActivity(context, Intent.createChooser(intent, context.getString(R.string.doc_open_chooser_title)), null)
 }
 
 suspend fun saveDocumentPathToUri(
@@ -265,9 +265,9 @@ private fun DocumentTranslationDialog(
         if (document.isTranslating) {
           val phases = document.pdfPhases
           if (phases != null) {
-            PdfPhaseFractionRow("Text", phases.textFraction)
-            PdfPhaseRow("Images", phases.imageCurrent, phases.imageTotal)
-            PdfPhaseRow("Bitmap pages", phases.rasterCurrent, phases.rasterTotal)
+            PdfPhaseFractionRow(stringResource(R.string.doc_phase_text), phases.textFraction)
+            PdfPhaseRow(stringResource(R.string.doc_phase_images), phases.imageCurrent, phases.imageTotal)
+            PdfPhaseRow(stringResource(R.string.doc_phase_bitmap_pages), phases.rasterCurrent, phases.rasterTotal)
           } else {
             val progressFraction = document.progressFraction
             if (progressFraction != null) {
@@ -322,7 +322,7 @@ private fun PdfPhaseRow(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(label, modifier = Modifier.weight(1f))
-      Text("$current/$total")
+      Text(stringResource(R.string.doc_phase_count, current, total))
     }
     LinearProgressIndicator(
       progress = { fraction },
@@ -343,7 +343,7 @@ private fun PdfPhaseFractionRow(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(label, modifier = Modifier.weight(1f))
-      Text("${(f * 100).toInt()}%")
+      Text(stringResource(R.string.translator_percent, (f * 100).toInt()))
     }
     LinearProgressIndicator(
       progress = { f },
@@ -426,433 +426,434 @@ fun TranslatorApp(
     }
   }
 
-  val pendingDocument by viewModel.documents.pendingDocument.collectAsState()
-  pendingDocument?.let { pending ->
-    val docSelection = selection
-    if (docSelection is MainSelection.Ready) {
-      DocumentConfigureSheet(
-        fileName = pending.displayName,
-        fileSizeBytes = pending.sizeBytes,
-        extension = pending.extension,
-        initialFrom = docSelection.source,
-        initialTo = docSelection.target,
-        sourceLanguages = languageState.sourceLanguages(),
-        targetLanguages = languageState.targetLanguages(),
-        languageMetadata = languageMetadata,
-        defaultTranslatePdfImages = settings.translatePdfImages,
-        onDismiss = viewModel.documents::dismissPending,
-        onTranslate = viewModel.documents::start,
-      )
-    }
-  }
-
-  documentTranslation?.let { document ->
-    DocumentTranslationDialog(
-      document = document,
-      onDismiss = {
-        if (document.isTranslating) {
-          viewModel.documents.cancel()
-        } else {
-          viewModel.documents.dismissResult()
-        }
-      },
-      onSave = { path, mimeType, fileName ->
-        pendingDocumentSave = PendingDocumentSave(path = path, mimeType = mimeType)
-        saveTranslatedDocument.launch(
-          Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = mimeType
-            putExtra(Intent.EXTRA_TITLE, fileName)
-          },
-        )
-      },
-      onOpen = { path, mimeType ->
-        viewModel.documents.dismissResult()
-        try {
-          openDocumentPath(path, mimeType, context)
-        } catch (e: Exception) {
-          Toast.makeText(context, context.getString(R.string.translator_no_app_to_open), Toast.LENGTH_SHORT).show()
-        }
-      },
-    )
-  }
-
-  val startDestination =
-    remember {
-      when (selection) {
-        // Without an installed pair the language setup comes first, even from the camera shortcut.
-        MainSelection.NoLanguages -> "no_languages"
-        is MainSelection.Ready ->
-          when (startScreen) {
-            StartScreen.Main -> "main"
-            StartScreen.LiveCamera -> "live_camera"
-          }
-      }
-    }
-
-  LaunchedEffect(Unit) {
-    viewModel.languageManagerRequests.collect {
-      // The NavHost lives inside an AnimatedVisibility that only composes its content on a
-      // later frame, so the graph may not be set yet when the request arrives.
-      val entry = navController.currentBackStackEntryFlow.first()
-      if (entry.destination.route != "language_manager") {
-        navController.navigate("language_manager")
-      }
-    }
-  }
-
-  val isReadonlyPopup = currentLaunchMode == LaunchMode.ReadonlyModal
-
-  val heightFactor by animateFloatAsState(
-    targetValue =
-      when {
-        currentLaunchMode == LaunchMode.Normal -> 1f
-        isReadonlyPopup ->
-          when (val size = settings.readonlyPopupSize) {
-            is ReadonlyPopupSize.Fraction -> size.heightFactor
-            ReadonlyPopupSize.Expanded -> 1f
-          }
-        else -> 0.6f
-      },
-    animationSpec = tween(300),
-    label = "heightFactor",
-  )
-  val widthFactor by animateFloatAsState(
-    targetValue = if (currentLaunchMode == LaunchMode.Normal) 1f else 0.9f,
-    animationSpec = tween(300),
-    label = "widthFactor",
-  )
-  val popupAlignment =
-    when (settings.readonlyModalOutputAlignment) {
-      dev.davidv.translator.ReadonlyModalOutputAlignment.TOP -> Alignment.TopCenter
-      dev.davidv.translator.ReadonlyModalOutputAlignment.MIDDLE -> Alignment.Center
-      dev.davidv.translator.ReadonlyModalOutputAlignment.BOTTOM -> Alignment.BottomCenter
-    }
-
-  SideEffect {
-    val activity = context as? Activity ?: return@SideEffect
-    val window = activity.window ?: return@SideEffect
-    window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-    window.setDimAmount(0f)
-    window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-    window.setGravity(Gravity.CENTER)
-  }
-
-  Box(
-    modifier = Modifier.fillMaxSize(),
-    contentAlignment = Alignment.Center,
+  TranslatorTheme(
+    darkTheme = resolveDarkTheme(settings.themeMode),
+    themePalette = settings.themePalette,
+    pureBlackDark = settings.pureBlackDark,
   ) {
-    // Click-outside-to-dismiss (invisible)
-    if (currentLaunchMode != LaunchMode.Normal) {
-      Box(
-        modifier =
-          Modifier
-            .fillMaxSize()
-            .clickable(
-              interactionSource = remember { MutableInteractionSource() },
-              indication = null,
-            ) {
-              viewModel.setModalVisible(false)
-              scope.launch {
-                delay(400)
-                onClose()
-              }
-            },
-      )
+    val pendingDocument by viewModel.documents.pendingDocument.collectAsState()
+    pendingDocument?.let { pending ->
+      val docSelection = selection
+      if (docSelection is MainSelection.Ready) {
+        DocumentConfigureSheet(
+          fileName = pending.displayName,
+          fileSizeBytes = pending.sizeBytes,
+          extension = pending.extension,
+          initialFrom = docSelection.source,
+          initialTo = docSelection.target,
+          sourceLanguages = languageState.sourceLanguages(),
+          targetLanguages = languageState.targetLanguages(),
+          languageMetadata = languageMetadata,
+          defaultTranslatePdfImages = settings.translatePdfImages,
+          onDismiss = viewModel.documents::dismissPending,
+          onTranslate = viewModel.documents::start,
+        )
+      }
     }
 
-    val slideFromTop = popupAlignment != Alignment.BottomCenter
-    val slideMultiplier = if (popupAlignment == Alignment.Center) 2.5f else 1.5f
-    val modalTransitionState =
-      remember { androidx.compose.animation.core.MutableTransitionState(false) }
-    LaunchedEffect(modalVisible) { modalTransitionState.targetState = modalVisible }
-    AnimatedVisibility(
-      visibleState = modalTransitionState,
-      modifier =
-        Modifier
-          .align(popupAlignment)
-          .then(
-            if (currentLaunchMode != LaunchMode.Normal) {
-              Modifier
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(vertical = 8.dp)
-            } else {
-              Modifier
-            },
-          ),
-      enter = androidx.compose.animation.EnterTransition.None,
-      exit =
-        slideOutVertically(
-          animationSpec = tween(300),
-          targetOffsetY = { fullHeight ->
-            val sign = if (slideFromTop) -1 else 1
-            (fullHeight * slideMultiplier).toInt() * sign
-          },
-        ),
-    ) {
-      PopupWithAttachment(
-        side = if (popupAlignment == Alignment.BottomCenter) AttachmentSide.Above else AttachmentSide.Below,
-        attachment = {
-          val popupSelection = selection
-          val popupInputHidden =
-            currentLaunchMode == LaunchMode.ReadonlyModal && settings.onlyShowOutputOnReadonlyModal && input !is MainInput.Image
-          if (currentLaunchMode != LaunchMode.Normal && !popupInputHidden && currentRoute == "main" && popupSelection is MainSelection.Ready) {
-            DetectedLanguageSection(
-              detectedLanguage = currentDetectedLanguage,
-              from = popupSelection.source,
-              languageState = languageState,
-              onMessage = viewModel::handleMessage,
-              downloads = downloads,
-              isAutoSource = isAutoSource,
-              onEvent = { event ->
-                when (event) {
-                  is LanguageEvent.Download -> downloadManager.enqueue(DownloadRequest.Core(event.language))
-                  is LanguageEvent.Cancel -> downloadManager.cancel(DownloadId.Core(event.language))
-                  else -> error("Unexpected detected-language event: $event")
-                }
-              },
-            )
+    documentTranslation?.let { document ->
+      DocumentTranslationDialog(
+        document = document,
+        onDismiss = {
+          if (document.isTranslating) {
+            viewModel.documents.cancel()
+          } else {
+            viewModel.documents.dismissResult()
           }
         },
-      ) {
+        onSave = { path, mimeType, fileName ->
+          pendingDocumentSave = PendingDocumentSave(path = path, mimeType = mimeType)
+          saveTranslatedDocument.launch(
+            Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+              addCategory(Intent.CATEGORY_OPENABLE)
+              type = mimeType
+              putExtra(Intent.EXTRA_TITLE, fileName)
+            },
+          )
+        },
+        onOpen = { path, mimeType ->
+          viewModel.documents.dismissResult()
+          try {
+            openDocumentPath(path, mimeType, context)
+          } catch (e: Exception) {
+            Toast.makeText(context, context.getString(R.string.translator_no_app_to_open), Toast.LENGTH_SHORT).show()
+          }
+        },
+      )
+    }
+
+    val startDestination =
+      remember {
+        when (selection) {
+          // Without an installed pair the language setup comes first, even from the camera shortcut.
+          MainSelection.NoLanguages -> "no_languages"
+          is MainSelection.Ready ->
+            when (startScreen) {
+              StartScreen.Main -> "main"
+              StartScreen.LiveCamera -> "live_camera"
+            }
+        }
+      }
+
+    LaunchedEffect(Unit) {
+      viewModel.languageManagerRequests.collect {
+        // The NavHost lives inside an AnimatedVisibility that only composes its content on a
+        // later frame, so the graph may not be set yet when the request arrives.
+        val entry = navController.currentBackStackEntryFlow.first()
+        if (entry.destination.route != "language_manager") {
+          navController.navigate("language_manager")
+        }
+      }
+    }
+
+    val isReadonlyPopup = currentLaunchMode == LaunchMode.ReadonlyModal
+
+    val heightFactor by animateFloatAsState(
+      targetValue =
+        when {
+          currentLaunchMode == LaunchMode.Normal -> 1f
+          isReadonlyPopup ->
+            when (val size = settings.readonlyPopupSize) {
+              is ReadonlyPopupSize.Fraction -> size.heightFactor
+              ReadonlyPopupSize.Expanded -> 1f
+            }
+          else -> 0.6f
+        },
+      animationSpec = tween(300),
+      label = "heightFactor",
+    )
+    val widthFactor by animateFloatAsState(
+      targetValue = if (currentLaunchMode == LaunchMode.Normal) 1f else 0.9f,
+      animationSpec = tween(300),
+      label = "widthFactor",
+    )
+    val popupAlignment =
+      when (settings.readonlyModalOutputAlignment) {
+        dev.davidv.translator.ReadonlyModalOutputAlignment.TOP -> Alignment.TopCenter
+        dev.davidv.translator.ReadonlyModalOutputAlignment.MIDDLE -> Alignment.Center
+        dev.davidv.translator.ReadonlyModalOutputAlignment.BOTTOM -> Alignment.BottomCenter
+      }
+
+    SideEffect {
+      val activity = context as? Activity ?: return@SideEffect
+      val window = activity.window ?: return@SideEffect
+      window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+      window.setDimAmount(0f)
+      window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+      window.setGravity(Gravity.CENTER)
+    }
+
+    Box(
+      modifier = Modifier.fillMaxSize(),
+      contentAlignment = Alignment.Center,
+    ) {
+      // Click-outside-to-dismiss (invisible)
+      if (currentLaunchMode != LaunchMode.Normal) {
         Box(
           modifier =
             Modifier
-              .fillMaxHeight(heightFactor)
-              .fillMaxWidth(widthFactor)
-              .then(
-                if (currentLaunchMode == LaunchMode.Normal) {
-                  Modifier
-                } else {
-                  Modifier.clip(RoundedCornerShape(10.dp))
-                },
-              ),
-        ) {
-          NavHost(
-            navController = navController,
-            startDestination = startDestination,
-          ) {
-            composable("no_languages") {
-              NoLanguagesScreen(
-                settingsManager = viewModel.settingsManager,
-                onDone = {
-                  if (selection is MainSelection.Ready) {
-                    navController.navigate("main") {
-                      popUpTo("no_languages") { inclusive = true }
-                    }
-                  }
-                },
-                onSettings = {
-                  navController.navigate("settings")
-                },
-                languageStateManager = viewModel.languageStateManager,
-                languageMetadataManager = viewModel.languageMetadataManager,
-                downloadManager = downloadManager,
-              )
-            }
+              .fillMaxSize()
+              .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+              ) {
+                viewModel.setModalVisible(false)
+                scope.launch {
+                  delay(400)
+                  onClose()
+                }
+              },
+        )
+      }
 
-            composable("main") {
-              when (val mainSelection = selection) {
-                // Deleting the last language from the manager leaves main below it on the stack.
-                MainSelection.NoLanguages ->
-                  LaunchedEffect(Unit) {
-                    navController.navigate("no_languages") {
-                      popUpTo("main") { inclusive = true }
-                    }
+      val slideFromTop = popupAlignment != Alignment.BottomCenter
+      val slideMultiplier = if (popupAlignment == Alignment.Center) 2.5f else 1.5f
+      val modalTransitionState =
+        remember { androidx.compose.animation.core.MutableTransitionState(false) }
+      LaunchedEffect(modalVisible) { modalTransitionState.targetState = modalVisible }
+      AnimatedVisibility(
+        visibleState = modalTransitionState,
+        modifier =
+          Modifier
+            .align(popupAlignment)
+            .then(
+              if (currentLaunchMode != LaunchMode.Normal) {
+                Modifier
+                  .statusBarsPadding()
+                  .navigationBarsPadding()
+                  .padding(vertical = 8.dp)
+              } else {
+                Modifier
+              },
+            ),
+        enter = androidx.compose.animation.EnterTransition.None,
+        exit =
+          slideOutVertically(
+            animationSpec = tween(300),
+            targetOffsetY = { fullHeight ->
+              val sign = if (slideFromTop) -1 else 1
+              (fullHeight * slideMultiplier).toInt() * sign
+            },
+          ),
+      ) {
+        PopupWithAttachment(
+          side = if (popupAlignment == Alignment.BottomCenter) AttachmentSide.Above else AttachmentSide.Below,
+          attachment = {
+            val popupSelection = selection
+            val popupInputHidden =
+              currentLaunchMode == LaunchMode.ReadonlyModal && settings.onlyShowOutputOnReadonlyModal && input !is MainInput.Image
+            if (currentLaunchMode != LaunchMode.Normal && !popupInputHidden && currentRoute == "main" && popupSelection is MainSelection.Ready) {
+              DetectedLanguageSection(
+                detectedLanguage = currentDetectedLanguage,
+                from = popupSelection.source,
+                languageState = languageState,
+                onMessage = viewModel::handleMessage,
+                downloads = downloads,
+                isAutoSource = isAutoSource,
+                onEvent = { event ->
+                  when (event) {
+                    is LanguageEvent.Download -> downloadManager.enqueue(DownloadRequest.Core(event.language))
+                    is LanguageEvent.Cancel -> downloadManager.cancel(DownloadId.Core(event.language))
+                    else -> error("Unexpected detected-language event: $event")
                   }
-                is MainSelection.Ready -> {
-                  val currentFrom = mainSelection.source
-                  val currentTo = mainSelection.target
-                  val availableSourceTtsVoices = ttsVoicesByLanguage[currentFrom.code].orEmpty()
-                  val selectedSourceTtsVoiceName =
-                    parseVoiceOverride(settings.ttsVoiceOverrides[currentFrom.code])
-                      ?.voiceName
-                      ?.takeIf { voiceName -> packsContainVoice(availableSourceTtsVoices, voiceName) }
-                      ?: defaultVoiceNameForLanguage(availableSourceTtsVoices)
-                  val sourceTtsPlaybackSpeed = ttsPlaybackSpeedFor(settings, currentFrom, selectedSourceTtsVoiceName)
-                  val availableTtsVoices = ttsVoicesByLanguage[currentTo.code].orEmpty()
-                  val selectedTtsVoiceName =
-                    parseVoiceOverride(settings.ttsVoiceOverrides[currentTo.code])
-                      ?.voiceName
-                      ?.takeIf { voiceName -> packsContainVoice(availableTtsVoices, voiceName) }
-                      ?: defaultVoiceNameForLanguage(availableTtsVoices)
-                  val targetTtsPlaybackSpeed = ttsPlaybackSpeedFor(settings, currentTo, selectedTtsVoiceName)
-                  val image = input as? MainInput.Image
-                  MainScreen(
-                    onSettings = { navController.navigate("settings") },
-                    onLiveCamera = { navController.navigate("live_camera") },
-                    input = input.text,
-                    inputTransliteration = inputTransliterated,
-                    output = output,
-                    from = currentFrom,
-                    to = currentTo,
-                    targetTabs = mainSelection.targets.tabs,
-                    detectedLanguage = currentDetectedLanguage,
-                    displayImage = image?.display,
-                    originalImage = image?.original,
-                    imageWordSelection = image?.words,
-                    detectedRegions = detectedRegions,
-                    ocrReadingOrder = ocrReadingOrder,
-                    isImageProcessing = isImageProcessing,
-                    dictionary = dictionary,
-                    speech = speech,
-                    onMessage = viewModel::handleMessage,
-                    onSteerPreview = translation::steerPreview,
-                    canSwapLanguages = viewModel.languageStateManager.canSwapLanguages(currentFrom, currentTo),
-                    onStopAudio = viewModel.speech::stop,
-                    languageState = languageState,
-                    languageMetadata = languageMetadata,
-                    downloads = downloads,
-                    onDownload = downloadManager::enqueue,
-                    onCancelDownload = downloadManager::cancel,
-                    settings = settings,
-                    availableSourceTtsVoices = availableSourceTtsVoices,
-                    selectedSourceTtsVoiceName = selectedSourceTtsVoiceName,
-                    sourceTtsPlaybackSpeed = sourceTtsPlaybackSpeed,
-                    availableTtsVoices = availableTtsVoices,
-                    selectedTtsVoiceName = selectedTtsVoiceName,
-                    targetTtsPlaybackSpeed = targetTtsPlaybackSpeed,
-                    onInputSplitChange = { split ->
-                      viewModel.settingsManager.update { it.copy(mainInputSplit = split) }
-                    },
-                    onTtsPlaybackSpeedChange = { newSpeed ->
-                      val voiceName = selectedTtsVoiceName
-                      val quantizedSpeed = quantizePlaybackSpeed(newSpeed)
-                      viewModel.settingsManager.update { current ->
-                        if (voiceName != null) {
-                          current.copy(
-                            ttsPlaybackSpeedOverrides =
-                              current.ttsPlaybackSpeedOverrides +
-                                (ttsPlaybackSpeedOverrideKey(currentTo, voiceName) to quantizedSpeed),
-                          )
-                        } else {
-                          current.copy(ttsPlaybackSpeed = quantizedSpeed)
-                        }
-                      }
-                    },
-                    onSourceTtsPlaybackSpeedChange = { newSpeed ->
-                      val voiceName = selectedSourceTtsVoiceName
-                      val quantizedSpeed = quantizePlaybackSpeed(newSpeed)
-                      viewModel.settingsManager.update { current ->
-                        if (voiceName != null) {
-                          current.copy(
-                            ttsPlaybackSpeedOverrides =
-                              current.ttsPlaybackSpeedOverrides +
-                                (ttsPlaybackSpeedOverrideKey(currentFrom, voiceName) to quantizedSpeed),
-                          )
-                        } else {
-                          current.copy(ttsPlaybackSpeed = quantizedSpeed)
-                        }
-                      }
-                    },
-                    onSourceTtsVoiceSelected = { packId, voiceName ->
-                      viewModel.settingsManager.update { current ->
-                        current.copy(
-                          ttsVoiceOverrides =
-                            current.ttsVoiceOverrides +
-                              (currentFrom.code to encodeVoiceOverride(packId, voiceName)),
-                        )
-                      }
-                    },
-                    onTtsVoiceSelected = { packId, voiceName ->
-                      viewModel.settingsManager.update { current ->
-                        current.copy(
-                          ttsVoiceOverrides =
-                            current.ttsVoiceOverrides +
-                              (currentTo.code to encodeVoiceOverride(packId, voiceName)),
-                        )
-                      }
-                    },
-                    onSpeakInput = { text, language -> viewModel.speech.speak(text, language, SpeechTarget.INPUT) },
-                    onSpeakOutput = { text, language -> viewModel.speech.speak(text, language, SpeechTarget.OUTPUT) },
-                    launchMode = currentLaunchMode,
-                    pendingSharedImage = viewModel.pendingSharedImage,
-                    isAutoSource = isAutoSource,
-                  )
-                }
-              }
-            }
-            composable("language_manager") {
-              Scaffold(
-                modifier =
-                  Modifier
-                    .fillMaxSize()
-                    .navigationBarsPadding()
-                    .imePadding(),
-              ) { padding ->
-                Box(modifier = Modifier.padding(padding)) {
-                  LanguageAssetManagerScreen(
-                    context = context,
-                    languageStateManager = viewModel.languageStateManager,
-                    languageMetadataManager = viewModel.languageMetadataManager,
-                    settingsManager = viewModel.settingsManager,
-                    downloadManager = downloadManager,
-                  )
-                }
-              }
-            }
-            composable("settings") {
-              val catalog = viewModel.languageStateManager.catalog.collectAsState().value
-              val app = context.applicationContext as dev.davidv.translator.TranslatorApplication
-              val adblockReady by app.adblockManager.ready.collectAsState()
-              SettingsScreen(
-                settings = settings,
-                sourceLanguages = languageState.sourceLanguages(),
-                targetLanguages = languageState.targetLanguages(),
-                catalog = catalog,
-                adblockDownload = downloads[DownloadId.Support(SupportKind.ADBLOCK)],
-                onDownloadAdblockSupport = { downloadManager.enqueue(DownloadRequest.Support(SupportKind.ADBLOCK)) },
-                onCancelAdblockDownload = { downloadManager.cancel(DownloadId.Support(SupportKind.ADBLOCK)) },
-                adblockInstalled = adblockReady || catalog.supportInstalledByKind("adblock"),
-                onSettingsChange = viewModel.settingsManager::update,
-                onDefaultTargetLanguageSelected = translation::setDefaultTarget,
-                onManageLanguages = {
-                  navController.navigate("language_manager")
-                },
-                onDeleteAdblockSupport = {
-                  viewModel.languageStateManager.deleteSupportByKind("adblock")
-                  app.adblockManager.reload()
-                },
-                onHowToUse = {
-                  navController.navigate("how_to_use")
                 },
               )
             }
-            composable("how_to_use") {
-              HowToUseScreen(onBack = { navController.popBackStack() })
-            }
-            composable("live_camera") {
-              val liveSelection = selection
-              val liveCatalog by viewModel.languageStateManager.catalog.collectAsState()
-              if (liveSelection is MainSelection.Ready) {
-                val currentFrom = liveSelection.source
-                val currentTo = liveSelection.target
-                LiveCameraScreen(
-                  from = currentFrom,
-                  to = currentTo,
-                  isAutoSource = isAutoSource,
-                  canSwap = viewModel.languageStateManager.canSwapLanguages(currentFrom, currentTo),
-                  languageState = languageState,
-                  languageMetadata = languageMetadata,
-                  onMessage = viewModel::handleMessage,
-                  showAutoOption = !settings.disableCLD,
-                  liveOverlayDefaultEnabled = settings.liveCameraOverlayEnabled,
-                  catalog = liveCatalog,
-                  // Opened from the launcher shortcut the camera is the root, so leaving it exits the
-                  // app and a capture has to bring main up in its place.
-                  onClose = {
-                    if (!navController.popBackStack("main", inclusive = false)) onClose()
+          },
+        ) {
+          Box(
+            modifier =
+              Modifier
+                .fillMaxHeight(heightFactor)
+                .fillMaxWidth(widthFactor)
+                .then(
+                  if (currentLaunchMode == LaunchMode.Normal) {
+                    Modifier
+                  } else {
+                    Modifier.clip(RoundedCornerShape(10.dp))
                   },
-                  onImageCaptured = { uri ->
-                    viewModel.setSharedImageUri(uri)
-                    if (!navController.popBackStack("main", inclusive = false)) {
+                ),
+          ) {
+            NavHost(
+              navController = navController,
+              startDestination = startDestination,
+            ) {
+              composable("no_languages") {
+                NoLanguagesScreen(
+                  settingsManager = viewModel.settingsManager,
+                  onDone = {
+                    if (selection is MainSelection.Ready) {
                       navController.navigate("main") {
-                        popUpTo("live_camera") { inclusive = true }
+                        popUpTo("no_languages") { inclusive = true }
                       }
                     }
+                  },
+                  onSettings = {
+                    navController.navigate("settings")
+                  },
+                  languageStateManager = viewModel.languageStateManager,
+                  languageMetadataManager = viewModel.languageMetadataManager,
+                  downloadManager = downloadManager,
+                )
+              }
+
+              composable("main") {
+                when (val mainSelection = selection) {
+                  // Deleting the last language from the manager leaves main below it on the stack.
+                  MainSelection.NoLanguages ->
+                    LaunchedEffect(Unit) {
+                      navController.navigate("no_languages") {
+                        popUpTo("main") { inclusive = true }
+                      }
+                    }
+                  is MainSelection.Ready -> {
+                    val currentFrom = mainSelection.source
+                    val currentTo = mainSelection.target
+                    val availableSourceTtsVoices = ttsVoicesByLanguage[currentFrom.code].orEmpty()
+                    val selectedSourceTtsVoiceName =
+                      parseVoiceOverride(settings.ttsVoiceOverrides[currentFrom.code])
+                        ?.voiceName
+                        ?.takeIf { voiceName -> packsContainVoice(availableSourceTtsVoices, voiceName) }
+                        ?: defaultVoiceNameForLanguage(availableSourceTtsVoices)
+                    val sourceTtsPlaybackSpeed = ttsPlaybackSpeedFor(settings, currentFrom, selectedSourceTtsVoiceName)
+                    val availableTtsVoices = ttsVoicesByLanguage[currentTo.code].orEmpty()
+                    val selectedTtsVoiceName =
+                      parseVoiceOverride(settings.ttsVoiceOverrides[currentTo.code])
+                        ?.voiceName
+                        ?.takeIf { voiceName -> packsContainVoice(availableTtsVoices, voiceName) }
+                        ?: defaultVoiceNameForLanguage(availableTtsVoices)
+                    val targetTtsPlaybackSpeed = ttsPlaybackSpeedFor(settings, currentTo, selectedTtsVoiceName)
+                    val image = input as? MainInput.Image
+                    MainScreen(
+                      onSettings = { navController.navigate("settings") },
+                      onLiveCamera = { navController.navigate("live_camera") },
+                      onManageLanguages = { navController.navigate("language_manager") },
+                      input = input.text,
+                      inputTransliteration = inputTransliterated,
+                      output = output,
+                      from = currentFrom,
+                      to = currentTo,
+                      targetTabs = mainSelection.targets.tabs,
+                      detectedLanguage = currentDetectedLanguage,
+                      displayImage = image?.display,
+                      originalImage = image?.original,
+                      imageWordSelection = image?.words,
+                      detectedRegions = detectedRegions,
+                      ocrReadingOrder = ocrReadingOrder,
+                      isImageProcessing = isImageProcessing,
+                      dictionary = dictionary,
+                      speech = speech,
+                      onMessage = viewModel::handleMessage,
+                      onSteerPreview = translation::steerPreview,
+                      canSwapLanguages = viewModel.languageStateManager.canSwapLanguages(currentFrom, currentTo),
+                      onStopAudio = viewModel.speech::stop,
+                      languageState = languageState,
+                      languageMetadata = languageMetadata,
+                      downloads = downloads,
+                      onDownload = downloadManager::enqueue,
+                      onCancelDownload = downloadManager::cancel,
+                      settings = settings,
+                      availableSourceTtsVoices = availableSourceTtsVoices,
+                      selectedSourceTtsVoiceName = selectedSourceTtsVoiceName,
+                      sourceTtsPlaybackSpeed = sourceTtsPlaybackSpeed,
+                      availableTtsVoices = availableTtsVoices,
+                      selectedTtsVoiceName = selectedTtsVoiceName,
+                      targetTtsPlaybackSpeed = targetTtsPlaybackSpeed,
+                      onInputSplitChange = { split ->
+                        viewModel.settingsManager.update { it.copy(mainInputSplit = split) }
+                      },
+                      onTtsPlaybackSpeedChange = { newSpeed ->
+                        val voiceName = selectedTtsVoiceName
+                        val quantizedSpeed = quantizePlaybackSpeed(newSpeed)
+                        viewModel.settingsManager.update { current ->
+                          if (voiceName != null) {
+                            current.copy(
+                              ttsPlaybackSpeedOverrides =
+                                current.ttsPlaybackSpeedOverrides +
+                                  (ttsPlaybackSpeedOverrideKey(currentTo, voiceName) to quantizedSpeed),
+                            )
+                          } else {
+                            current.copy(ttsPlaybackSpeed = quantizedSpeed)
+                          }
+                        }
+                      },
+                      onSourceTtsPlaybackSpeedChange = { newSpeed ->
+                        val voiceName = selectedSourceTtsVoiceName
+                        val quantizedSpeed = quantizePlaybackSpeed(newSpeed)
+                        viewModel.settingsManager.update { current ->
+                          if (voiceName != null) {
+                            current.copy(
+                              ttsPlaybackSpeedOverrides =
+                                current.ttsPlaybackSpeedOverrides +
+                                  (ttsPlaybackSpeedOverrideKey(currentFrom, voiceName) to quantizedSpeed),
+                            )
+                          } else {
+                            current.copy(ttsPlaybackSpeed = quantizedSpeed)
+                          }
+                        }
+                      },
+                      onSourceTtsVoiceSelected = { packId, voiceName ->
+                        viewModel.settingsManager.update { current ->
+                          current.copy(
+                            ttsVoiceOverrides =
+                              current.ttsVoiceOverrides +
+                                (currentFrom.code to encodeVoiceOverride(packId, voiceName)),
+                          )
+                        }
+                      },
+                      onTtsVoiceSelected = { packId, voiceName ->
+                        viewModel.settingsManager.update { current ->
+                          current.copy(
+                            ttsVoiceOverrides =
+                              current.ttsVoiceOverrides +
+                                (currentTo.code to encodeVoiceOverride(packId, voiceName)),
+                          )
+                        }
+                      },
+                      onSpeakInput = { text, language -> viewModel.speech.speak(text, language, SpeechTarget.INPUT) },
+                      onSpeakOutput = { text, language -> viewModel.speech.speak(text, language, SpeechTarget.OUTPUT) },
+                      launchMode = currentLaunchMode,
+                      pendingSharedImage = viewModel.pendingSharedImage,
+                      isAutoSource = isAutoSource,
+                    )
+                  }
+                }
+              }
+              composable("language_manager") {
+                LanguageAssetManagerScreen(
+                  context = context,
+                  languageStateManager = viewModel.languageStateManager,
+                  languageMetadataManager = viewModel.languageMetadataManager,
+                  settingsManager = viewModel.settingsManager,
+                  downloadManager = downloadManager,
+                  onBack = { navController.popBackStack() },
+                )
+              }
+              composable("settings") {
+                val catalog = viewModel.languageStateManager.catalog.collectAsState().value
+                val app = context.applicationContext as dev.davidv.translator.TranslatorApplication
+                val adblockReady by app.adblockManager.ready.collectAsState()
+                SettingsScreen(
+                  settings = settings,
+                  sourceLanguages = languageState.sourceLanguages(),
+                  targetLanguages = languageState.targetLanguages(),
+                  catalog = catalog,
+                  adblockDownload = downloads[DownloadId.Support(SupportKind.ADBLOCK)],
+                  onDownloadAdblockSupport = { downloadManager.enqueue(DownloadRequest.Support(SupportKind.ADBLOCK)) },
+                  onCancelAdblockDownload = { downloadManager.cancel(DownloadId.Support(SupportKind.ADBLOCK)) },
+                  adblockInstalled = adblockReady || catalog.supportInstalledByKind("adblock"),
+                  onSettingsChange = viewModel.settingsManager::update,
+                  onDefaultTargetLanguageSelected = translation::setDefaultTarget,
+                  onManageLanguages = {
+                    navController.navigate("language_manager")
+                  },
+                  onDeleteAdblockSupport = {
+                    viewModel.languageStateManager.deleteSupportByKind("adblock")
+                    app.adblockManager.reload()
+                  },
+                  onHowToUse = {
+                    navController.navigate("how_to_use")
+                  },
+                  onBack = {
+                    navController.popBackStack()
                   },
                 )
+              }
+              composable("how_to_use") {
+                HowToUseScreen(onBack = { navController.popBackStack() })
+              }
+              composable("live_camera") {
+                val liveSelection = selection
+                val liveCatalog by viewModel.languageStateManager.catalog.collectAsState()
+                if (liveSelection is MainSelection.Ready) {
+                  val currentFrom = liveSelection.source
+                  val currentTo = liveSelection.target
+                  LiveCameraScreen(
+                    from = currentFrom,
+                    to = currentTo,
+                    isAutoSource = isAutoSource,
+                    canSwap = viewModel.languageStateManager.canSwapLanguages(currentFrom, currentTo),
+                    languageState = languageState,
+                    languageMetadata = languageMetadata,
+                    onMessage = viewModel::handleMessage,
+                    showAutoOption = !settings.disableCLD,
+                    liveOverlayDefaultEnabled = settings.liveCameraOverlayEnabled,
+                    catalog = liveCatalog,
+                    // Opened from the launcher shortcut the camera is the root, so leaving it exits the
+                    // app and a capture has to bring main up in its place.
+                    onClose = {
+                      if (!navController.popBackStack("main", inclusive = false)) onClose()
+                    },
+                    onImageCaptured = { uri ->
+                      viewModel.setSharedImageUri(uri)
+                      if (!navController.popBackStack("main", inclusive = false)) {
+                        navController.navigate("main") {
+                          popUpTo("live_camera") { inclusive = true }
+                        }
+                      }
+                    },
+                  )
+                }
               }
             }
           }

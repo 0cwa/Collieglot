@@ -24,12 +24,15 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModelProvider
 import dev.davidv.translator.browser.BrowserActivity
 import dev.davidv.translator.ui.TranslatorViewModel
 import dev.davidv.translator.ui.TranslatorViewModelFactory
 import dev.davidv.translator.ui.screens.TranslatorApp
 import dev.davidv.translator.ui.theme.TranslatorTheme
+import dev.davidv.translator.ui.theme.resolveDarkTheme
 
 class ProcessTextActivity : ComponentActivity() {
   private var textToTranslate: String = ""
@@ -60,7 +63,12 @@ class ProcessTextActivity : ComponentActivity() {
       )[TranslatorViewModel::class.java]
 
     setContent {
-      TranslatorTheme {
+      val settings by app.settingsManager.settings.collectAsState()
+      TranslatorTheme(
+        darkTheme = resolveDarkTheme(settings.themeMode),
+        themePalette = settings.themePalette,
+        pureBlackDark = settings.pureBlackDark,
+      ) {
         TranslatorApp(
           viewModel = viewModel,
           onClose = { finish() },

@@ -1,10 +1,10 @@
 # Collieglot corresponding source
 
-To obtain the application source for the 0.2.0 APK and its build scripts,
+To obtain the application source for the 0.3.0 APK and its build scripts,
 clone the exact release tag:
 
 ```sh
-git clone --recurse-submodules --branch collieglot-v0.2.0 https://github.com/0cwa/Collieglot.git
+git clone --recurse-submodules --branch collieglot-v0.3.0 https://github.com/0cwa/Collieglot.git
 cd Collieglot
 docker build -t collieglot-build .
 docker run --rm -v "$PWD:/build/build/dev.davidv.translator/" \
@@ -42,5 +42,5 @@ The APK includes a copy of the third-party license and notice texts. Read
 the bundled copy with:
 
 ```sh
-unzip -p Collieglot-v0.2.0-arm64-v8a.apk assets/third-party-notices.txt.gzip | gzip -dc
+unzip -p Collieglot-v0.3.0-arm64-v8a.apk assets/third-party-notices.txt.gzip | gzip -dc
 ```

@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 Collieglot contributors. GPL-3.0-or-later. */
+// Copyright (C) 2026 Collieglot contributors. GPL-3.0-or-later.
 package dev.davidv.translator.privacy
 
 import android.content.Intent
@@ -70,14 +70,16 @@ class ImportActivity : ComponentActivity() {
 
   internal fun parse(source: Intent?): String? {
     return try {
-    if (source?.action != Intent.ACTION_PROCESS_TEXT || source.type != "text/plain" ||
-      source.data != null || source.clipData != null || source.hasExtra(Intent.EXTRA_STREAM) ||
-      source.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0
-    ) return null
-    val text = source.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT) ?: return null
-    if (text.length > 8192) return null
-    val plain = text.toString()
-    if (plain.toByteArray(Charsets.UTF_8).size > 32768) null else plain
+      if (source?.action != Intent.ACTION_PROCESS_TEXT || source.type != "text/plain" ||
+        source.data != null || source.clipData != null || source.hasExtra(Intent.EXTRA_STREAM) ||
+        source.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0
+      ) {
+        return null
+      }
+      val text = source.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT) ?: return null
+      if (text.length > 8192) return null
+      val plain = text.toString()
+      if (plain.toByteArray(Charsets.UTF_8).size > 32768) null else plain
     } catch (_: RuntimeException) {
       null
     }

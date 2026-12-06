@@ -19,15 +19,16 @@ package dev.davidv.translator
 
 import android.content.Context
 import android.content.SharedPreferences
+import dev.davidv.translator.ui.theme.UserPalettes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 
-class SettingsManager(
-  context: Context,
+class SettingsManager internal constructor(
+  private val prefs: SharedPreferences,
 ) {
-  private val prefs: SharedPreferences = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+  constructor(context: Context) : this(context.getSharedPreferences("app_settings", Context.MODE_PRIVATE))
 
   // Serializes read-modify-write with its persist so concurrent updates can't reach prefs in a
   // different order than they reached the flow.
@@ -157,6 +158,27 @@ class SettingsManager(
       } else {
         defaults.assistantAction
       }
+    val themeModeName = prefs.getString("theme_mode", null)
+    val themeMode =
+      if (themeModeName != null) {
+        try {
+          ThemeMode.valueOf(themeModeName)
+        } catch (_: IllegalArgumentException) {
+          defaults.themeMode
+        }
+      } else {
+        defaults.themeMode
+      }
+    val legacyUseDynamicColor = prefs.getBoolean("use_dynamic_color", defaults.useDynamicColor)
+    val storedThemePalette = prefs.getString("theme_palette", null)
+    val themePalette =
+      when {
+        storedThemePalette != null -> normalizeThemePalette(storedThemePalette)
+        legacyUseDynamicColor -> UserPalettes.SYSTEM_ID
+        else -> defaults.themePalette
+      }
+    val pureBlackDark = prefs.getBoolean("pure_black_dark", defaults.pureBlackDark)
+    val useDynamicColor = themePalette == UserPalettes.SYSTEM_ID
 
     return AppSettings(
       defaultTargetLanguageCode = defaultTargetLanguageCode,
@@ -191,13 +213,17 @@ class SettingsManager(
       httpServerEnabled = httpServerEnabled,
       httpServerPort = httpServerPort,
       httpServerBindMode = httpServerBindMode,
+      themeMode = themeMode,
+      themePalette = themePalette,
+      pureBlackDark = pureBlackDark,
+      useDynamicColor = useDynamicColor,
     )
   }
 
   fun update(transform: (AppSettings) -> AppSettings) {
     synchronized(lock) {
       val currentSettings = _settings.value
-      val newSettings = transform(currentSettings)
+      val newSettings = synchronizeThemeSettings(currentSettings, transform(currentSettings))
       if (newSettings == currentSettings) return
       persist(currentSettings, newSettings)
       _settings.value = newSettings
@@ -318,9 +344,54 @@ class SettingsManager(
       if (newSettings.httpServerBindMode != currentSettings.httpServerBindMode) {
         putString("http_server_bind_mode", newSettings.httpServerBindMode.name)
       }
+      if (newSettings.themeMode != currentSettings.themeMode) {
+        putString("theme_mode", newSettings.themeMode.name)
+      }
+      if (newSettings.themePalette != currentSettings.themePalette) {
+        putString("theme_palette", newSettings.themePalette)
+        putBoolean("use_dynamic_color", newSettings.themePalette == UserPalettes.SYSTEM_ID)
+      } else if (newSettings.useDynamicColor != currentSettings.useDynamicColor) {
+        putBoolean("use_dynamic_color", newSettings.useDynamicColor)
+      }
+      if (newSettings.pureBlackDark != currentSettings.pureBlackDark) {
+        putBoolean("pure_black_dark", newSettings.pureBlackDark)
+      }
       apply()
     }
   }
+
+  private fun normalizeThemePalette(paletteId: String): String =
+    when {
+      paletteId == UserPalettes.COLLIE_ID || paletteId == UserPalettes.SYSTEM_ID -> paletteId
+      UserPalettes.byId(paletteId) != null -> paletteId
+      else -> UserPalettes.COLLIE_ID
+    }
+
+  private fun synchronizeThemeSettings(
+    currentSettings: AppSettings,
+    candidate: AppSettings,
+  ): AppSettings =
+    when {
+      candidate.themePalette != currentSettings.themePalette -> {
+        val normalized = normalizeThemePalette(candidate.themePalette)
+        candidate.copy(
+          themePalette = normalized,
+          useDynamicColor = normalized == UserPalettes.SYSTEM_ID,
+        )
+      }
+      candidate.useDynamicColor != currentSettings.useDynamicColor -> {
+        val resolvedPalette =
+          if (candidate.useDynamicColor) {
+            UserPalettes.SYSTEM_ID
+          } else if (candidate.themePalette == UserPalettes.SYSTEM_ID) {
+            UserPalettes.COLLIE_ID
+          } else {
+            candidate.themePalette
+          }
+        candidate.copy(themePalette = resolvedPalette)
+      }
+      else -> candidate
+    }
 
   private fun parseVoiceOverrides(json: String): Map<String, String> =
     runCatching {

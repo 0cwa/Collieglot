@@ -52,6 +52,7 @@ import dev.davidv.translator.Script
 import dev.davidv.translator.localizedName
 import dev.davidv.translator.singleScript
 import dev.davidv.translator.ui.theme.TranslatorTheme
+import dev.davidv.translator.ui.theme.appCardColor
 
 @Composable
 fun DetectedLanguageToast(
@@ -82,7 +83,7 @@ fun DetectedLanguageToast(
         .background(
           MaterialTheme.colorScheme.surfaceVariant
             .copy(alpha = 0.5f)
-            .compositeOver(MaterialTheme.colorScheme.surfaceContainerLowest),
+            .compositeOver(appCardColor()),
         )
         .clickable(onClick = onToastClick)
         .padding(horizontal = 16.dp, vertical = 12.dp)

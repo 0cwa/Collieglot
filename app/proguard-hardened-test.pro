@@ -11,6 +11,10 @@
 -keep class androidx.core.** { *; }
 -keep class dev.davidv.translator.privacy.PendingImport { *; }
 -keep class dev.davidv.translator.privacy.ImportActivity { *; }
+-keep class dev.davidv.translator.HardenedTranslatorApplication { *; }
+-keepclassmembers class dev.davidv.translator.TranslatorApplication {
+    public *** getVerifiedTranslationHook();
+}
 # Release-like instrumentation imports approved fixture bytes through the real model manager.
 -keep class dev.davidv.translator.models.HardenedModels {
     <init>(android.content.Context);
@@ -30,3 +34,7 @@
     public static final dev.davidv.translator.models.ModelGenerationStore INSTANCE;
     java.util.Map leases;
 }
+# Compose UI test rules call into shared Compose runtime/UI classes that the shrunk target would otherwise drop.
+-keep class androidx.compose.ui.** { *; }
+-keep class androidx.compose.foundation.** { *; }
+-keep class androidx.compose.runtime.** { *; }

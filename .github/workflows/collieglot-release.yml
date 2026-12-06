@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       publish:
-        description: Publish the signed v0.2.0 draft after candidate acceptance
+        description: Publish the signed v0.3.0 draft after candidate acceptance
         type: boolean
         default: false
       apk_sha256:
@@ -19,12 +19,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: collieglot-v0.2.0
+  group: collieglot-v0.3.0
   cancel-in-progress: false
 
 env:
-  RELEASE_TAG: collieglot-v0.2.0
-  APK_NAME: Collieglot-v0.2.0-arm64-v8a.apk
+  RELEASE_TAG: collieglot-v0.3.0
+  APK_NAME: Collieglot-v0.3.0-arm64-v8a.apk
 
 jobs:
   build:

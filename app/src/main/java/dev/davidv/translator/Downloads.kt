@@ -28,6 +28,11 @@ sealed interface DownloadId {
     val language: Language,
   ) : DownloadId
 
+  data class TranslationDirection(
+    val language: Language,
+    val toEnglish: Boolean,
+  ) : DownloadId
+
   data class Dictionary(
     val language: Language,
   ) : DownloadId
@@ -61,6 +66,13 @@ sealed interface DownloadRequest {
     val language: Language,
   ) : DownloadRequest {
     override val id: DownloadId get() = DownloadId.Core(language)
+  }
+
+  data class TranslationDirection(
+    val language: Language,
+    val toEnglish: Boolean,
+  ) : DownloadRequest {
+    override val id: DownloadId get() = DownloadId.TranslationDirection(language, toEnglish)
   }
 
   data class Dictionary(

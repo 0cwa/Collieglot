@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 Collieglot contributors. GPL-3.0-or-later. */
+// Copyright (C) 2026 Collieglot contributors. GPL-3.0-or-later.
 package dev.davidv.translator.privacy
 
 import android.content.Intent
@@ -20,10 +20,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import dev.davidv.translator.R
-import dev.davidv.translator.ipc.ProviderAccessActivity
-import dev.davidv.translator.ipc.ProviderTrust
 import dev.davidv.translator.engine.TranslationGateway
 import dev.davidv.translator.gateway.TranslationError
+import dev.davidv.translator.ipc.ProviderAccessActivity
+import dev.davidv.translator.ipc.ProviderTrust
 import dev.davidv.translator.models.HardenedModels
 import dev.davidv.translator.models.ModelPack
 import dev.davidv.translator.models.TranslationDirection
@@ -33,9 +33,9 @@ import dev.davidv.translator.scheduler.Outcome
 import dev.davidv.translator.scheduler.Request
 import dev.davidv.translator.scheduler.Session
 import dev.davidv.translator.scheduler.SessionOpening
-import dev.davidv.translator.ui.setCollieglotContent
 import dev.davidv.translator.ui.directionLabel
 import dev.davidv.translator.ui.languageLabel
+import dev.davidv.translator.ui.setCollieglotContent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -84,47 +84,63 @@ internal class SensitiveSession : ViewModel() {
     output = null
     busy = true
     changed?.invoke()
-    preparation = scope.launch {
-      try {
-        val engine = gateway ?: TranslationGateway.create(models).also { gateway = it }
-        val session = owner ?: when (val opened = engine.openSession()) {
-          is SessionOpening.Opened -> opened.session.also { owner = it }
-          SessionOpening.Closed -> throw IllegalStateException()
-        }
-        if (generation != current) return@launch
-        var submitted: Request? = null
-        val submittedAt = System.nanoTime() / 1_000_000
-        val completed: (Outcome) -> Unit = { outcome ->
-          handler.post {
-            val accepted = submitted
-            if (generation != current || accepted == null || request !== accepted || owner !== session) return@post
-            request = null
-            busy = false
-            if (System.nanoTime() / 1_000_000 - submittedAt >= 30_000) {
-              error = TranslationError.TIMEOUT
-            } else when (outcome) {
-              is Outcome.Success -> output = outcome.text
-              is Outcome.Failure -> error = outcome.error
+    preparation =
+      scope.launch {
+        try {
+          val engine = gateway ?: TranslationGateway.create(models).also { gateway = it }
+          val session =
+            owner ?: when (val opened = engine.openSession()) {
+              is SessionOpening.Opened -> opened.session.also { owner = it }
+              SessionOpening.Closed -> throw IllegalStateException()
             }
+          if (generation != current) return@launch
+          var submitted: Request? = null
+          val submittedAt = System.nanoTime() / 1_000_000
+          val completed: (Outcome) -> Unit = { outcome ->
+            handler.post {
+              val accepted = submitted
+              if (generation != current || accepted == null || request !== accepted || owner !== session) return@post
+              request = null
+              busy = false
+              if (System.nanoTime() / 1_000_000 - submittedAt >= 30_000) {
+                error = TranslationError.TIMEOUT
+              } else {
+                when (outcome) {
+                  is Outcome.Success -> output = outcome.text
+                  is Outcome.Failure -> error = outcome.error
+                }
+              }
+              changed?.invoke()
+            }
+          }
+          val second = selected.second
+          val admission =
+            if (second == null) {
+              engine.submit(session, text, selected.first, completed)
+            } else {
+              engine.submitPivot(session, text, selected.first, second, completed)
+            }
+          when (admission) {
+            is Admission.Accepted -> {
+              submitted = admission.request
+              request = admission.request
+            }
+            is Admission.Rejected -> {
+              busy = false
+              error = admission.error
+              changed?.invoke()
+            }
+          }
+        } catch (_: kotlinx.coroutines.CancellationException) {
+          // Lifecycle cancellation suppresses this request and all later delivery.
+        } catch (_: Exception) {
+          if (generation == current) {
+            busy = false
+            error = TranslationError.ENGINE_UNAVAILABLE
             changed?.invoke()
           }
         }
-        val second = selected.second
-        val admission = if (second == null) {
-          engine.submit(session, text, selected.first, completed)
-        } else {
-          engine.submitPivot(session, text, selected.first, second, completed)
-        }
-        when (admission) {
-          is Admission.Accepted -> { submitted = admission.request; request = admission.request }
-          is Admission.Rejected -> { busy = false; error = admission.error; changed?.invoke() }
-        }
-      } catch (_: kotlinx.coroutines.CancellationException) {
-        // Lifecycle cancellation suppresses this request and all later delivery.
-      } catch (_: Exception) {
-        if (generation == current) { busy = false; error = TranslationError.ENGINE_UNAVAILABLE; changed?.invoke() }
       }
-    }
   }
 
   private fun cancelWork() {
@@ -167,12 +183,18 @@ internal class SensitiveSession : ViewModel() {
     changed?.invoke()
   }
 
-  override fun onCleared() { clear(); changed = null; scope.cancel() }
+  override fun onCleared() {
+    clear()
+    changed = null
+    scope.cancel()
+  }
 }
 
 /** A read-only, protected preview; the caller never receives a translated result. */
 class HardenedActivity : ComponentActivity() {
-  companion object { internal const val EXTRA_TOKEN = "dev.davidv.translator.privacy.TOKEN" }
+  companion object {
+    internal const val EXTRA_TOKEN = "dev.davidv.translator.privacy.TOKEN"
+  }
 
   private lateinit var session: SensitiveSession
   private lateinit var content: TextView
@@ -195,52 +217,84 @@ class HardenedActivity : ComponentActivity() {
     setIntent(Intent(this, HardenedActivity::class.java))
     content = sensitiveTextView().apply { id = R.id.hardened_input }
     result = sensitiveTextView().apply { id = R.id.hardened_output }
-    status = TextView(this).apply { id = R.id.hardened_status; setPadding(0, 12, 0, 12) }
-    translate = Button(this, null, 0, R.style.CollieglotPrimaryButton).apply {
-      id = R.id.hardened_translate
-      setText(R.string.hardened_translate)
-      setOnClickListener { session.translate(models) }
-    }
-    direction = TextView(this).apply { id = R.id.hardened_model_direction }
-    changeDirection = Button(this, null, 0, R.style.CollieglotSecondaryButton).apply {
-      setOnClickListener { chooseDirection() }
-    }
-    val layout = LinearLayout(this).apply {
-      orientation = LinearLayout.VERTICAL
-      val padding = (16 * resources.displayMetrics.density).toInt()
-      setPadding(padding, padding, padding, padding)
-      addView(TextView(context).apply {
-        setText(R.string.collieglot_name)
-        setTextAppearance(R.style.CollieglotHeading)
-        ViewCompat.setAccessibilityHeading(this, true)
-      })
-      addView(TextView(context).apply { setText(R.string.hardened_selected_text); labelFor = R.id.hardened_input })
-      addView(content, LinearLayout.LayoutParams(-1, -2))
-      addView(direction)
-      addView(changeDirection)
-      addView(TextView(context).apply { setText(R.string.hardened_result); labelFor = R.id.hardened_output })
-      addView(result, LinearLayout.LayoutParams(-1, -2))
-      addView(status)
-      addView(translate)
-      addView(Button(context, null, 0, R.style.CollieglotSecondaryButton).apply { setText(R.string.model_setup_open); setOnClickListener { startActivity(Intent(this@HardenedActivity, dev.davidv.translator.ui.ModelSetupActivity::class.java)) } })
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && ProviderTrust.configured()) {
-        addView(Button(context, null, 0, R.style.CollieglotSecondaryButton).apply {
-          setText(R.string.provider_access_open)
-          setOnClickListener { startActivity(Intent(this@HardenedActivity, ProviderAccessActivity::class.java)) }
-        })
+    status =
+      TextView(this).apply {
+        id = R.id.hardened_status
+        setPadding(0, 12, 0, 12)
       }
-    }
-    setCollieglotContent(android.widget.ScrollView(this).apply { isFillViewport = true; addView(layout) })
+    translate =
+      Button(this, null, 0, R.style.CollieglotPrimaryButton).apply {
+        id = R.id.hardened_translate
+        setText(R.string.hardened_translate)
+        setOnClickListener { session.translate(models) }
+      }
+    direction = TextView(this).apply { id = R.id.hardened_model_direction }
+    changeDirection =
+      Button(this, null, 0, R.style.CollieglotSecondaryButton).apply {
+        setOnClickListener { chooseDirection() }
+      }
+    val layout =
+      LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        val padding = (16 * resources.displayMetrics.density).toInt()
+        setPadding(padding, padding, padding, padding)
+        addView(
+          TextView(context).apply {
+            setText(R.string.collieglot_name)
+            setTextAppearance(R.style.CollieglotHeading)
+            ViewCompat.setAccessibilityHeading(this, true)
+          },
+        )
+        addView(
+          TextView(context).apply {
+            setText(R.string.hardened_selected_text)
+            labelFor = R.id.hardened_input
+          },
+        )
+        addView(content, LinearLayout.LayoutParams(-1, -2))
+        addView(direction)
+        addView(changeDirection)
+        addView(
+          TextView(context).apply {
+            setText(R.string.hardened_result)
+            labelFor = R.id.hardened_output
+          },
+        )
+        addView(result, LinearLayout.LayoutParams(-1, -2))
+        addView(status)
+        addView(translate)
+        addView(
+          Button(context, null, 0, R.style.CollieglotSecondaryButton).apply {
+            setText(R.string.model_setup_open)
+            setOnClickListener { startActivity(Intent(this@HardenedActivity, dev.davidv.translator.ui.ModelSetupActivity::class.java)) }
+          },
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && ProviderTrust.configured()) {
+          addView(
+            Button(context, null, 0, R.style.CollieglotSecondaryButton).apply {
+              setText(R.string.provider_access_open)
+              setOnClickListener { startActivity(Intent(this@HardenedActivity, ProviderAccessActivity::class.java)) }
+            },
+          )
+        }
+      }
+    setCollieglotContent(
+      android.widget.ScrollView(this).apply {
+        isFillViewport = true
+        addView(layout)
+      },
+    )
   }
 
-  private fun sensitiveTextView() = TextView(this).apply {
-    isSaveEnabled = false
-    movementMethod = ScrollingMovementMethod()
-    textSize = 16f
-    minHeight = (80 * resources.displayMetrics.density).toInt()
-    maxHeight = (240 * resources.displayMetrics.density).toInt()
-    if (Build.VERSION.SDK_INT >= 34) setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
-  }
+  private fun sensitiveTextView() =
+    TextView(this).apply {
+      isSaveEnabled = false
+      movementMethod = ScrollingMovementMethod()
+      textSize = 16f
+      minHeight = (80 * resources.displayMetrics.density).toInt()
+      maxHeight = (240 * resources.displayMetrics.density).toInt()
+      if (Build.VERSION.SDK_INT >= 34) setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
+    }
 
   private fun render() {
     content.text = session.input.orEmpty()
@@ -253,24 +307,32 @@ class HardenedActivity : ComponentActivity() {
     if (label != null) changeDirection.text = getString(R.string.hardened_change_direction, label)
     changeDirection.isEnabled = !session.busy && modelRefresh == null
     translate.isEnabled = session.input?.isNotEmpty() == true && selected != null && !session.busy && modelRefresh == null
-    status.setText(when {
-      session.busy -> R.string.hardened_translating
-      session.error == TranslationError.MODEL_NOT_INSTALLED -> R.string.hardened_missing_model
-      session.error == TranslationError.UNSUPPORTED_LANGUAGE -> R.string.hardened_unsupported
-      session.error == TranslationError.TIMEOUT -> R.string.hardened_timeout
-      session.error != null -> R.string.hardened_failed
-      session.input == null -> R.string.hardened_empty
-      modelLoadFailed -> R.string.hardened_failed
-      modelRefresh != null -> R.string.hardened_loading_models
-      selected == null -> R.string.hardened_missing_model
-      else -> R.string.hardened_preview
-    })
+    status.setText(
+      when {
+        session.busy -> R.string.hardened_translating
+        session.error == TranslationError.MODEL_NOT_INSTALLED -> R.string.hardened_missing_model
+        session.error == TranslationError.UNSUPPORTED_LANGUAGE -> R.string.hardened_unsupported
+        session.error == TranslationError.TIMEOUT -> R.string.hardened_timeout
+        session.error != null -> R.string.hardened_failed
+        session.input == null -> R.string.hardened_empty
+        modelLoadFailed -> R.string.hardened_failed
+        modelRefresh != null -> R.string.hardened_loading_models
+        selected == null -> R.string.hardened_missing_model
+        else -> R.string.hardened_preview
+      },
+    )
   }
 
   private fun TranslationDirection.label(): String =
-    if (second == null) first.directionLabel(this@HardenedActivity)
-    else getString(R.string.hardened_pivot_direction, source.languageLabel(this@HardenedActivity),
-      target.languageLabel(this@HardenedActivity))
+    if (second == null) {
+      first.directionLabel(this@HardenedActivity)
+    } else {
+      getString(
+        R.string.hardened_pivot_direction,
+        source.languageLabel(this@HardenedActivity),
+        target.languageLabel(this@HardenedActivity),
+      )
+    }
 
   private fun chooseDirection() {
     val sources = installedPacks.map(ModelPack::source).distinct().sortedBy { it.languageLabel(this) }
@@ -295,7 +357,12 @@ class HardenedActivity : ComponentActivity() {
   }
 
   private fun receive(source: Intent?) {
-    val token = try { source?.getStringExtra(EXTRA_TOKEN) } catch (_: RuntimeException) { null }
+    val token =
+      try {
+        source?.getStringExtra(EXTRA_TOKEN)
+      } catch (_: RuntimeException) {
+        null
+      }
     session.input = PendingImport.take(token)
   }
 
@@ -307,28 +374,35 @@ class HardenedActivity : ComponentActivity() {
     if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) render()
   }
 
-  override fun onStart() { super.onStart(); session.foreground() }
+  override fun onStart() {
+    super.onStart()
+    session.foreground()
+  }
+
   override fun onResume() {
     super.onResume()
     session.changed = ::render
     modelLoadFailed = false
-    modelRefresh = lifecycleScope.launch {
-      try {
-        installedPacks = withContext(Dispatchers.IO) { models.installedPacks() }
-      } catch (cancelled: kotlinx.coroutines.CancellationException) {
-        throw cancelled
-      } catch (_: Exception) {
-        installedPacks = emptyList()
-        modelLoadFailed = true
+    modelRefresh =
+      lifecycleScope.launch {
+        try {
+          installedPacks = withContext(Dispatchers.IO) { models.installedPacks() }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+          throw cancelled
+        } catch (_: Exception) {
+          installedPacks = emptyList()
+          modelLoadFailed = true
+        }
+        modelRefresh = null
+        val selected =
+          session.direction?.takeIf { it.isInstalled(installedPacks) }
+            ?: installedPacks.firstOrNull()?.let { TranslationDirection(it) }
+        session.selectDirection(selected)
+        render()
       }
-      modelRefresh = null
-      val selected = session.direction?.takeIf { it.isInstalled(installedPacks) }
-        ?: installedPacks.firstOrNull()?.let { TranslationDirection(it) }
-      session.selectDirection(selected)
-      render()
-    }
     render()
   }
+
   override fun onPause() {
     session.changed = null
     modelRefresh?.cancel()
@@ -338,7 +412,20 @@ class HardenedActivity : ComponentActivity() {
     result.text = ""
     super.onPause()
   }
-  override fun onStop() { content.text = ""; result.text = ""; session.background(); super.onStop() }
-  override fun onDestroy() { if (isFinishing) session.clear(); super.onDestroy() }
-  override fun onSaveInstanceState(outState: Bundle) { outState.putBoolean("session_discarded", true) }
+
+  override fun onStop() {
+    content.text = ""
+    result.text = ""
+    session.background()
+    super.onStop()
+  }
+
+  override fun onDestroy() {
+    if (isFinishing) session.clear()
+    super.onDestroy()
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    outState.putBoolean("session_discarded", true)
+  }
 }
