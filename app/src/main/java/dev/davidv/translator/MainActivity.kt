@@ -96,7 +96,8 @@ class MainActivity : ComponentActivity() {
       val settings by app.settingsManager.settings.collectAsState()
       TranslatorTheme(
         darkTheme = resolveDarkTheme(settings.themeMode),
-        dynamicColor = settings.useDynamicColor,
+        themePalette = settings.themePalette,
+        pureBlackDark = settings.pureBlackDark,
       ) {
         MigrationGate(
           catalogRepository = app.catalogRepository,

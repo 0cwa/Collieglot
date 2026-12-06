@@ -38,7 +38,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowInsetsControllerCompat
 import dev.davidv.translator.ThemeMode
 
-private val DarkColorScheme =
+internal val CollieDarkColorScheme =
   darkColorScheme(
     primary = CollieDarkPrimary,
     onPrimary = CollieDarkOnPrimary,
@@ -74,7 +74,7 @@ private val DarkColorScheme =
     inversePrimary = CollieDarkInversePrimary,
   )
 
-private val LightColorScheme =
+internal val CollieLightColorScheme =
   lightColorScheme(
     primary = CollieLightPrimary,
     onPrimary = CollieLightOnPrimary,
@@ -123,20 +123,29 @@ fun resolveDarkTheme(themeMode: ThemeMode): Boolean =
 @Composable
 fun TranslatorTheme(
   darkTheme: Boolean = isSystemInDarkTheme(),
-  // Collieglot's warm brand palette is the default; Material You wallpaper colors are opt-in on Android 12+.
+  // Collieglot's warm brand palette is the default; selectable palettes and Android 12+ dynamic color are opt-in.
+  themePalette: String = UserPalettes.COLLIE_ID,
+  pureBlackDark: Boolean = false,
   dynamicColor: Boolean = false,
   content: @Composable () -> Unit,
 ) {
-  val colorScheme =
+  val baseColorScheme =
     when {
-      dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+      (themePalette == UserPalettes.SYSTEM_ID || dynamicColor) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
         val context = LocalContext.current
         if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
       }
 
-      darkTheme -> DarkColorScheme
-      else -> LightColorScheme
+      else -> {
+        val selectedPalette = UserPalettes.byId(themePalette)
+        when {
+          selectedPalette != null -> selectedPalette.colorScheme(darkTheme)
+          darkTheme -> CollieDarkColorScheme
+          else -> CollieLightColorScheme
+        }
+      }
     }
+  val colorScheme = if (darkTheme && pureBlackDark) baseColorScheme.withPureBlack() else baseColorScheme
 
   val view = LocalView.current
   if (!view.isInEditMode) {

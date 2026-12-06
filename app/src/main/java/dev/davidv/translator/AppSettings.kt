@@ -18,6 +18,7 @@
 package dev.davidv.translator
 
 import androidx.annotation.StringRes
+import dev.davidv.translator.ui.theme.UserPalettes
 
 object Constants {
   const val DEFAULT_CATALOG_INDEX_URL = "https://offline-translator.davidv.dev/index_v7.json"
@@ -79,5 +80,7 @@ data class AppSettings(
   val httpServerPort: Int = 5000,
   val httpServerBindMode: HttpServerBindMode = HttpServerBindMode.LOCALHOST,
   val themeMode: ThemeMode = ThemeMode.SYSTEM,
+  val themePalette: String = UserPalettes.COLLIE_ID,
+  val pureBlackDark: Boolean = false,
   val useDynamicColor: Boolean = false,
 )

@@ -428,7 +428,8 @@ fun TranslatorApp(
 
   TranslatorTheme(
     darkTheme = resolveDarkTheme(settings.themeMode),
-    dynamicColor = settings.useDynamicColor,
+    themePalette = settings.themePalette,
+    pureBlackDark = settings.pureBlackDark,
   ) {
     val pendingDocument by viewModel.documents.pendingDocument.collectAsState()
     pendingDocument?.let { pending ->
