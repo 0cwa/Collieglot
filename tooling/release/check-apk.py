@@ -89,8 +89,8 @@ def check(apk):
     )
     badging = subprocess.check_output([aapt, "dump", "badging", apk], text=True).splitlines()
     need(manifest.get("package") == PACKAGE, "Unexpected package")
-    need(manifest.get(ANDROID + "versionName") == "0.2.0", "Unexpected version name")
-    need(manifest.get(ANDROID + "versionCode") == "32", "Unexpected version code")
+    need(manifest.get(ANDROID + "versionName") == "0.3.0", "Unexpected version name")
+    need(manifest.get(ANDROID + "versionCode") == "42", "Unexpected version code")
     need("application-label:'Collieglot'" in badging, "Unexpected application label")
     sdk_levels = manifest.find("uses-sdk")
     need(
