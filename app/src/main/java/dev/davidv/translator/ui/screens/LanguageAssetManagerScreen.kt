@@ -41,7 +41,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -848,7 +847,6 @@ fun LanguageAssetManagerScreen(
   if (showTopBar) {
     Scaffold(
       containerColor = MaterialTheme.colorScheme.surfaceContainer,
-      modifier = Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
       topBar = {
         TopAppBar(
           title = {
@@ -885,7 +883,7 @@ fun LanguageAssetManagerScreen(
         )
       },
     ) { paddingValues ->
-      content(Modifier.fillMaxSize().padding(paddingValues))
+      content(Modifier.fillMaxSize().padding(paddingValues).imePadding())
     }
   } else {
     content(Modifier.fillMaxSize().imePadding())

@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -654,7 +653,6 @@ private fun ModelSetupRoot(
 
   Scaffold(
     containerColor = MaterialTheme.colorScheme.surfaceContainer,
-    modifier = Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
     topBar = {
       TopAppBar(
         title = {
@@ -691,7 +689,7 @@ private fun ModelSetupRoot(
       )
     },
   ) { paddingValues ->
-    val contentModifier = Modifier.fillMaxSize().padding(paddingValues)
+    val contentModifier = Modifier.fillMaxSize().padding(paddingValues).imePadding()
     when {
       packs.isEmpty() -> {
         EmptyCatalogCard(modifier = contentModifier)
