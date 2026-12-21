@@ -6,13 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping translate the app!
+        Thanks for helping translate Collieglot!
 
-        If you have used [the batch translation tool](https://translator.davidv.dev/files/ui-export/) and have your XML file, it's more convenient if you upload directly to weblate.
-
-        If you don't have a weblate account and don't want to make one, you can attach the file here and I'll merge it for you when I can.
-
-        You can also use [Weblate](https://hosted.weblate.org/projects/offline-translator/offline-translator/) directly if you prefer that workflow.
+        Collieglot does not yet have its own Hosted Weblate project. Attach your translated XML or strings to this issue, or open a pull request updating `app/src/main/res/values*`.
   - type: input
     id: language
     attributes:
