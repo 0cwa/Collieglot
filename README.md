@@ -51,6 +51,7 @@ Support Collie on [Liberapay](https://liberapay.com/Collie/) or [GitHub Sponsors
 ## Collie projects
 
 - [collieim-android](https://github.com/0cwa/collieim-android) ([collie.im](https://collie.im), [F-Droid](https://repo.collie.im/))
+- [SpeechDog](https://github.com/0cwa/SpeechDog)
 - [Collie-Desktop](https://github.com/0cwa/Collie-Desktop)
 - [collie-pack](https://github.com/0cwa/collie-pack)
 - [colliesocket](https://github.com/0cwa/colliesocket)
