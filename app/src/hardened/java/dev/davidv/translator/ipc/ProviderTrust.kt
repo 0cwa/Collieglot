@@ -83,6 +83,51 @@ internal object ProviderTrust {
   ): Boolean = signers.size == 1 && digestPattern.matches(expected) && signers.single().equals(expected, ignoreCase = true)
 }
 
+/**
+ * Signed first-party Collie callers are authorized automatically without a separate user grant
+ * prompt, while still reporting a positive grant epoch expected by released clients. Explicit
+ * grants remain intact in [ProviderGrantStore] for non-first-party callers.
+ */
+internal object ProviderAuthorizationPolicy {
+  const val IMPLICIT_TRUSTED_GRANT_EPOCH = 1L
+
+  fun isAutomaticallyTrusted(
+    caller: ProviderCaller,
+    trustedPackage: String = BuildConfig.TRANSLATION_CLIENT_PACKAGE,
+    trustedSignerSha256: String = BuildConfig.TRANSLATION_CLIENT_SIGNER_SHA256,
+  ): Boolean =
+    ProviderTrust.isSingleConfiguredPackage(listOf(caller.packageName), trustedPackage) &&
+      ProviderTrust.isSingleApprovedSigner(listOf(caller.signerSha256), trustedSignerSha256)
+
+  fun effectiveGrantEpoch(
+    caller: ProviderCaller,
+    grants: ProviderGrantStore,
+    trustedPackage: String = BuildConfig.TRANSLATION_CLIENT_PACKAGE,
+    trustedSignerSha256: String = BuildConfig.TRANSLATION_CLIENT_SIGNER_SHA256,
+  ): Long {
+    val stored = grants.epoch(caller)
+    if (stored > 0L) return stored
+    return if (isAutomaticallyTrusted(caller, trustedPackage, trustedSignerSha256)) {
+      IMPLICIT_TRUSTED_GRANT_EPOCH
+    } else {
+      0L
+    }
+  }
+
+  fun isAuthorized(
+    caller: ProviderCaller,
+    grants: ProviderGrantStore,
+    trustedPackage: String = BuildConfig.TRANSLATION_CLIENT_PACKAGE,
+    trustedSignerSha256: String = BuildConfig.TRANSLATION_CLIENT_SIGNER_SHA256,
+  ): Boolean = effectiveGrantEpoch(caller, grants, trustedPackage, trustedSignerSha256) > 0L
+
+  fun canRevoke(
+    caller: ProviderCaller,
+    trustedPackage: String = BuildConfig.TRANSLATION_CLIENT_PACKAGE,
+    trustedSignerSha256: String = BuildConfig.TRANSLATION_CLIENT_SIGNER_SHA256,
+  ): Boolean = !isAutomaticallyTrusted(caller, trustedPackage, trustedSignerSha256)
+}
+
 /** Private persistent user grants; only identity metadata and an epoch are stored. */
 internal interface GrantPersistence {
   fun epoch(key: String): Long

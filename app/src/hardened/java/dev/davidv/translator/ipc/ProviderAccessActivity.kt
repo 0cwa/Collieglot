@@ -56,13 +56,14 @@ private data class ProviderAccessUiState(
   val appName: String?,
   val packageName: String?,
   val allowed: Boolean,
+  val canRevoke: Boolean,
 )
 
-/** Local provider settings surface with a visible revoke control. */
+/** Local provider settings surface showing connected apps and any revocable grants. */
 class ProviderAccessActivity : ComponentActivity() {
   private var caller: ProviderCaller? = null
   private var uiState by mutableStateOf(
-    ProviderAccessUiState(appName = null, packageName = null, allowed = false),
+    ProviderAccessUiState(appName = null, packageName = null, allowed = false, canRevoke = false),
   )
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -110,11 +111,13 @@ class ProviderAccessActivity : ComponentActivity() {
       }
     caller = identity
     val allowed = identity != null && TranslationProviderService.isGranted(this, identity)
+    val canRevoke = identity != null && ProviderAuthorizationPolicy.canRevoke(identity)
     uiState =
       ProviderAccessUiState(
         appName = identity?.let { resolveClientAppName(it.packageName) },
         packageName = identity?.packageName,
         allowed = allowed,
+        canRevoke = canRevoke,
       )
   }
 
@@ -233,16 +236,18 @@ private fun ProviderAccessScreen(
             )
 
             if (state.allowed) {
-              OutlinedButton(
-                onClick = onRevoke,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                colors =
-                  ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error,
-                  ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
-              ) {
-                Text(text = stringResource(R.string.provider_revoke))
+              if (state.canRevoke) {
+                OutlinedButton(
+                  onClick = onRevoke,
+                  modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                  colors =
+                    ButtonDefaults.outlinedButtonColors(
+                      contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                ) {
+                  Text(text = stringResource(R.string.provider_revoke))
+                }
               }
             } else {
               Text(
