@@ -42,7 +42,7 @@ Replace `arm64-v8a` with `armeabi-v7a` for the other CI build. The release workf
 
 Join the [Collie IM Matrix room](https://matrix.to/#/#collieim:worldethicaldataforum.org) or [Discussions](https://github.com/0cwa/collieim-android/discussions). Report issues or contribute pull requests via [Collieglot issues](https://github.com/0cwa/Collieglot/issues); report security concerns through [security advisories](https://github.com/0cwa/Collieglot/security/advisories/new).
 
-Collieglot does not yet have its own Hosted Weblate project. Its strings are in `app/src/main/res/values*`; contributions are welcome through pull requests. The upstream project has its own Weblate below. To translate Collie IM Android, visit [Collie IM on Hosted Weblate](https://hosted.weblate.org/engage/collie-im/).
+Translate Collieglot on [Hosted Weblate](https://hosted.weblate.org/projects/collie-im/collieglot/). Its strings are in `app/src/hardened/res/values*`; contributions are also welcome through pull requests. The upstream project has its own Weblate below. To translate Collie IM Android, visit [Collie IM on Hosted Weblate](https://hosted.weblate.org/engage/collie-im/).
 
 [![Translation status](https://hosted.weblate.org/widget/collie-im/svg-badge.svg)](https://hosted.weblate.org/engage/collie-im/?utm_source=widget)
 
