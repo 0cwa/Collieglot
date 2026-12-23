@@ -90,9 +90,9 @@ def check(apk):
     )
     badging = subprocess.check_output([aapt, "dump", "badging", apk], text=True).splitlines()
     need(manifest.get("package") == PACKAGE, "Unexpected package")
-    need(manifest.get(ANDROID + "versionName") == "0.3.1", "Unexpected version name")
+    need(manifest.get(ANDROID + "versionName") == "0.3.2", "Unexpected version name")
     version_code = manifest.get(ANDROID + "versionCode")
-    need(version_code == "52", "Unexpected version code")
+    need(version_code == "62", "Unexpected version code")
     changelog = ROOT / f"fastlane/metadata/android/en-US/changelogs/{version_code}.txt"
     need(changelog.is_file(), f"Missing F-Droid changelog: {changelog.relative_to(ROOT)}")
     changelog_text = changelog.read_text(encoding="utf-8").strip()
