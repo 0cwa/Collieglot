@@ -175,12 +175,12 @@ class TranslationProviderService : Service() {
     fun capabilities(clientProtocolVersion: Int): CapabilitySnapshot {
       val uid = Binder.getCallingUid()
       val caller = authenticate(uid) ?: return unauthorizedSnapshot()
-      if (!grants.granted(caller)) return baseSnapshot(TranslationContract.STATUS_GRANT_REQUIRED, version)
+      if (!isAuthorized(caller)) return baseSnapshot(TranslationContract.STATUS_GRANT_REQUIRED, version)
       if (clientProtocolVersion < version) return baseSnapshot(TranslationContract.STATUS_PROTOCOL_MISMATCH, version)
       refreshCatalog()
       synchronized(lock) {
         if (destroyed) return baseSnapshot(TranslationContract.STATUS_ENGINE_UNAVAILABLE, version)
-        if (!grants.granted(caller)) return baseSnapshot(TranslationContract.STATUS_GRANT_REQUIRED, version)
+        if (!isAuthorized(caller)) return baseSnapshot(TranslationContract.STATUS_GRANT_REQUIRED, version)
         val catalog = catalogSnapshot
         if (catalog.packs.size > TranslationContract.MAX_ROUTES) {
           return baseSnapshot(
@@ -188,7 +188,7 @@ class TranslationProviderService : Service() {
             version,
           )
         }
-        val grantEpoch = grants.epoch(caller)
+        val grantEpoch = grantEpoch(caller)
         return baseSnapshot(TranslationContract.STATUS_OK, version).also { result ->
           result.protocolVersion = version
           result.minSupportedClientVersion = version
@@ -212,12 +212,12 @@ class TranslationProviderService : Service() {
       val uid = Binder.getCallingUid()
       val caller = authenticate(uid) ?: return openResult(TranslationContract.STATUS_NOT_AUTHORIZED)
       if (callback == null) return openResult(TranslationContract.STATUS_INVALID_INPUT)
-      if (!grants.granted(caller)) return openResult(TranslationContract.STATUS_GRANT_REQUIRED)
+      if (!isAuthorized(caller)) return openResult(TranslationContract.STATUS_GRANT_REQUIRED)
       if (clientProtocolVersion < version) return openResult(TranslationContract.STATUS_PROTOCOL_MISMATCH)
       refreshCatalog()
       synchronized(lock) {
         if (destroyed) return openResult(TranslationContract.STATUS_ENGINE_UNAVAILABLE)
-        if (!grants.granted(caller)) return openResult(TranslationContract.STATUS_GRANT_REVOKED)
+        if (!isAuthorized(caller)) return openResult(TranslationContract.STATUS_GRANT_REVOKED)
         if (sessions.values.count { !it.retired && it.caller.uid == uid } >= TranslationContract.MAX_SESSIONS_PER_CALLER) {
           return openResult(TranslationContract.STATUS_TOO_MANY_SESSIONS)
         }
@@ -225,7 +225,7 @@ class TranslationProviderService : Service() {
         val opened = engine.openSession(waitForActiveCancellationDrain = true) as? SessionOpening.Opened ?: return openResult(TranslationContract.STATUS_ENGINE_UNAVAILABLE)
         val token = sessionToken()
         val session =
-          ProviderSession(token, caller, grants.epoch(caller), catalogSnapshot.capabilityEpoch, callback, opened.session, version)
+          ProviderSession(token, caller, grantEpoch(caller), catalogSnapshot.capabilityEpoch, callback, opened.session, version)
         session.deathRecipient = IBinder.DeathRecipient { synchronized(lock) { retireLocked(session, revoked = false) } }
         try {
           callback.asBinder().linkToDeath(session.deathRecipient, 0)
@@ -272,7 +272,7 @@ class TranslationProviderService : Service() {
               ?: TranslationContract.STATUS_SESSION_INVALID,
           )
         }
-        if (!grants.granted(caller) || grants.epoch(caller) != session.grantEpoch) {
+        if (!isAuthorized(caller) || grantEpoch(caller) != session.grantEpoch) {
           retireLocked(session, revoked = true)
           return ack(TranslationContract.STATUS_GRANT_REVOKED)
         }
@@ -368,7 +368,7 @@ class TranslationProviderService : Service() {
             TranslationContract.STATUS_SESSION_INVALID
           }
         if (session.caller != caller || session.retired) return TranslationContract.STATUS_SESSION_INVALID
-        if (!grants.granted(caller) || grants.epoch(caller) != session.grantEpoch) {
+        if (!isAuthorized(caller) || grantEpoch(caller) != session.grantEpoch) {
           retireLocked(session, revoked = true)
           return TranslationContract.STATUS_GRANT_REVOKED
         }
@@ -433,8 +433,8 @@ class TranslationProviderService : Service() {
     result: TranslationResult,
   ) {
     work.buffered = null
-    if (destroyed || session.retired || sessions[session.token] !== session || !grants.granted(session.caller) ||
-      grants.epoch(session.caller) != session.grantEpoch || session.capabilityEpoch != catalogSnapshot.capabilityEpoch
+    if (destroyed || session.retired || sessions[session.token] !== session || !isAuthorized(session.caller) ||
+      grantEpoch(session.caller) != session.grantEpoch || session.capabilityEpoch != catalogSnapshot.capabilityEpoch
     ) {
       session.requests.remove(work.requestToken)
       work.terminal = true
@@ -499,6 +499,10 @@ class TranslationProviderService : Service() {
   }
 
   private fun authenticate(uid: Int): ProviderCaller? = ProviderTrust.resolveUid(this, uid)
+
+  private fun isAuthorized(caller: ProviderCaller): Boolean = ProviderAuthorizationPolicy.isAuthorized(caller, grants)
+
+  private fun grantEpoch(caller: ProviderCaller): Long = ProviderAuthorizationPolicy.effectiveGrantEpoch(caller, grants)
 
   private fun gatewayLocked(): TranslationGateway? {
     if (gateway != null) return gateway
@@ -584,6 +588,7 @@ class TranslationProviderService : Service() {
       caller: ProviderCaller,
     ): Boolean =
       synchronized(processLock) {
+        if (!ProviderAuthorizationPolicy.canRevoke(caller)) return false
         val changed = ProviderGrantStore(context).revoke(caller)
         if (changed) {
           current?.sessions?.values?.filter { it.caller == caller }?.toList()?.forEach {
@@ -606,7 +611,7 @@ class TranslationProviderService : Service() {
       caller: ProviderCaller,
     ): Boolean =
       synchronized(processLock) {
-        ProviderGrantStore(context).granted(caller)
+        ProviderAuthorizationPolicy.isAuthorized(caller, ProviderGrantStore(context))
       }
 
     internal fun routeReady(

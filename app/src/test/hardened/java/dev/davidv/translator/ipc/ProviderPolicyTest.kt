@@ -70,6 +70,60 @@ class ProviderPolicyTest {
     assertEquals(second, store.epoch(caller))
   }
 
+  @Test fun signedFirstPartyCollieIsAutomaticallyAuthorizedWithPositiveGrantEpoch() {
+    val persistence = MemoryGrantPersistence()
+    val store = ProviderGrantStore(persistence)
+    val signer = BuildConfig.TRAILBLAZER_RELEASE_SIGNER_SHA256
+    val caller = ProviderCaller(42, "im.collie.app.trailblazer", signer, 100L)
+
+    assertTrue(ProviderAuthorizationPolicy.isAutomaticallyTrusted(caller, "im.collie.app.trailblazer", signer))
+    assertFalse(ProviderAuthorizationPolicy.canRevoke(caller, "im.collie.app.trailblazer", signer))
+    assertTrue(ProviderAuthorizationPolicy.isAuthorized(caller, store, "im.collie.app.trailblazer", signer))
+    assertEquals(
+      ProviderAuthorizationPolicy.IMPLICIT_TRUSTED_GRANT_EPOCH,
+      ProviderAuthorizationPolicy.effectiveGrantEpoch(caller, store, "im.collie.app.trailblazer", signer),
+    )
+
+    // Preserves a previously stored higher epoch without breaking active sessions.
+    val storedEpoch = store.grant(caller)
+    store.revoke(caller)
+    val regrantedEpoch = store.grant(caller)
+    assertTrue(regrantedEpoch > storedEpoch)
+    assertEquals(
+      regrantedEpoch,
+      ProviderAuthorizationPolicy.effectiveGrantEpoch(caller, store, "im.collie.app.trailblazer", signer),
+    )
+  }
+
+  @Test fun nonFirstPartyOrWrongSignerCallerIsNotAutomaticallyAuthorized() {
+    val persistence = MemoryGrantPersistence()
+    val store = ProviderGrantStore(persistence)
+    val expectedSigner = BuildConfig.TRAILBLAZER_RELEASE_SIGNER_SHA256
+    val wrongSignerCaller = ProviderCaller(42, "im.collie.app.trailblazer", "b".repeat(64), 100L)
+    val otherPackageCaller = ProviderCaller(43, "org.example.other", expectedSigner, 100L)
+
+    for (caller in listOf(wrongSignerCaller, otherPackageCaller)) {
+      assertFalse(ProviderAuthorizationPolicy.isAutomaticallyTrusted(caller, "im.collie.app.trailblazer", expectedSigner))
+      assertTrue(ProviderAuthorizationPolicy.canRevoke(caller, "im.collie.app.trailblazer", expectedSigner))
+      assertFalse(ProviderAuthorizationPolicy.isAuthorized(caller, store, "im.collie.app.trailblazer", expectedSigner))
+      assertEquals(0L, ProviderAuthorizationPolicy.effectiveGrantEpoch(caller, store, "im.collie.app.trailblazer", expectedSigner))
+
+      val explicitEpoch = store.grant(caller)
+      assertTrue(ProviderAuthorizationPolicy.isAuthorized(caller, store, "im.collie.app.trailblazer", expectedSigner))
+      assertEquals(
+        explicitEpoch,
+        ProviderAuthorizationPolicy.effectiveGrantEpoch(
+          caller,
+          store,
+          "im.collie.app.trailblazer",
+          expectedSigner,
+        ),
+      )
+      assertTrue(store.revoke(caller))
+      assertFalse(ProviderAuthorizationPolicy.isAuthorized(caller, store, "im.collie.app.trailblazer", expectedSigner))
+    }
+  }
+
   @Test fun grantedGenericSetupOffersModelPickerWithoutPairExtras() {
     assertTrue(ProviderOnboardingPolicy.shouldOfferSetup(true, null, routeReady = false, setupAvailable = true))
     assertTrue(ProviderOnboardingPolicy.shouldOfferSetup(true, "es", routeReady = false, setupAvailable = true))
