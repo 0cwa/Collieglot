@@ -51,7 +51,7 @@
   <string name="model_setup_import_manual">Χειροκίνητη εισαγωγή αρχείων</string>
   <string name="model_setup_import_step_title">Χειροκίνητη εισαγωγή αρχείων</string>
   <string name="model_setup_import_step_progress">Αρχείο %1$d από %2$d</string>
-  <string name="model_setup_confirm_remove_title">Αφαίρεση του/της %1$s;</string>
+  <string name="model_setup_confirm_remove_title">Αφαίρεση: %1$s;</string>
   <string name="model_setup_confirm_remove_language">Να αφαιρεθούν όλα τα εγκατεστημένα μοντέλα %1$s από αυτή τη συσκευή;</string>
   <string name="model_setup_downloading_percent">Λήψη και επαλήθευση · %1$d%%</string>
   <string name="model_setup_all_languages">Περιήγηση σε όλες τις γλώσσες</string>
