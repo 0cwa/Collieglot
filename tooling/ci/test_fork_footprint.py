@@ -199,10 +199,6 @@ class ForkFootprintTests(unittest.TestCase):
         # Fork-added files inside upstream dirs are not in the upstream tree.
         self.assertFalse(fp.is_upstream_owned("app/src/test/hardened/java/dev/davidv/translator/ipc/ProviderPolicyTest.kt", upstream_tree))
         self.assertFalse(fp.is_upstream_owned("app/src/main/java/dev/davidv/translator/VerifiedTranslationHook.kt", upstream_tree))
-        # Without a tree snapshot, explicit prefixes and root upstream files still apply.
-        self.assertTrue(fp.is_upstream_owned("app/src/main/bindings/src/bergamot.rs"))
-        self.assertTrue(fp.is_upstream_owned("README.md"))
-        self.assertFalse(fp.is_upstream_owned("app/src/hardened/AndroidManifest.xml"))
 
     def test_conflict_paths_preserve_spaces_and_remove_status_suffix(self):
         section = "- app/src/main/java/My Lock Manager.kt (both modified)\n- app/src/main/java/Name (legacy).kt\n- file  (both modified)\n"

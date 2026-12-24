@@ -124,10 +124,6 @@ def upstream_churn(upstream_commit, days):
     return counts
 
 
-# Backwards-compatible name used by rebase_grade.py.
-signal_churn = upstream_churn
-
-
 def range_has_upstream_merge(base, head):
     raw = git("log", "--merges", "--format=%B%x00", "--end-of-options", f"{base}..{head}")
     return any(UPSTREAM_TRAILER_RE.search(message) for message in raw.split("\0"))

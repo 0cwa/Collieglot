@@ -39,52 +39,6 @@ FORK_OWNED_PREFIXES = (
     "fastlane/",
     ".github/",
 )
-FORK_OWNED_PATHS = frozenset()
-UPSTREAM_OWNED_PREFIXES = (
-    "app/src/main/",
-    "app/src/test/",
-    "app/src/androidTest/",
-)
-# Root upstream build, script, and project files present at UPSTREAM_FORK_BASE.
-UPSTREAM_OWNED_PATHS = frozenset({
-    ".dockerignore",
-    ".editorconfig",
-    ".gitattributes",
-    ".gitignore",
-    ".pre-commit-config.yaml",
-    "Dockerfile",
-    "LICENSE",
-    "Makefile",
-    "OFFLINE_SETUP.md",
-    "README.md",
-    "add_license.sh",
-    "build.gradle.kts",
-    "build.sh",
-    "catalog_adblock.py",
-    "catalog_base.py",
-    "catalog_doc_detect.py",
-    "catalog_mirror.py",
-    "catalog_ppocr.py",
-    "catalog_tts.py",
-    "catalog_tts_samples.py",
-    "catalog_upstream.py",
-    "download_bucket.py",
-    "download_offline.py",
-    "extract_ppocr_charsets.py",
-    "fetch-release-apks.sh",
-    "generate_index.py",
-    "gradle.properties",
-    "gradlew",
-    "gradlew.bat",
-    "lnaddress-server.py",
-    "new_lang.md",
-    "regen_index.sh",
-    "settings.gradle.kts",
-    "sign-apk.sh",
-    "upstream_upgrades.py",
-    "zapstore-publish.py",
-    "zapstore.yaml",
-})
 
 DOMAIN_HINTS = (
     ("D1", "IPC, Binder trust, and provider access", ("ipc", "aidl", "providertrust", "provideraccess", "providergrant", "callinguid", "binder", "onboarding", "translationprovider")),
@@ -155,16 +109,14 @@ def baseline_upstreams(head, merges=None):
 
 def is_fork_owned(path):
     """Return True for paths owned and maintained by Collieglot."""
-    return path in FORK_OWNED_PATHS or path.startswith(FORK_OWNED_PREFIXES)
+    return path.startswith(FORK_OWNED_PREFIXES)
 
 
-def is_upstream_owned(path, upstream_tree_paths=None):
+def is_upstream_owned(path, upstream_tree_paths):
     """Return True for paths owned by upstream (DavidVentura/offline-translator)."""
     if is_fork_owned(path):
         return False
-    if upstream_tree_paths is not None:
-        return path in upstream_tree_paths
-    return path in UPSTREAM_OWNED_PATHS or path.startswith(UPSTREAM_OWNED_PREFIXES)
+    return path in upstream_tree_paths
 
 
 def paths_between(a, b):

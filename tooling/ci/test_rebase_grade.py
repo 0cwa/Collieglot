@@ -244,6 +244,7 @@ class GitFixture(unittest.TestCase):
         status, results, errors = self.run_backtest("master")
         self.assertEqual(status, 0)
         self.assertEqual([(r["pr"], r["lineage"], r["added"]) for r in results], [(7, "upstream", ["app/src/main/B.kt"])])
+        self.assertEqual(results[0]["evidence_status"], "full")
         self.assertIn('"added_conflicts": 1', errors)
         with patch.object(backtest, "replay", side_effect=ValueError("broken replay")):
             status, results, errors = self.run_backtest("master")
@@ -286,6 +287,41 @@ class GitFixture(unittest.TestCase):
         for bad in (results + [result(1)], [{**result(1), "error": "failed"}]):
             with self.assertRaises(ValueError):
                 backtest.outcome_table(bad, "abc")
+
+    def test_recovered_evidence_is_excluded_from_outcomes_and_counted_ungraded(self):
+        def row(pr, grade_label, evidence_status, upgrade="u1", added=False):
+            return {
+                "pr": pr,
+                "lineage": "upstream",
+                "upgrade": upgrade,
+                "grade": grade_label,
+                "lineage_grade": grade_label,
+                "evidence_status": evidence_status,
+                "added": ["app/src/main/A.kt"] if added else [],
+                "shared_regions_changed": [],
+                "shared_regions_unknown": [],
+                "magnitude": {"totals": {"new_paths": int(added), "unknown_paths": 0}, "paths": []},
+            }
+
+        results = [
+            row(1, "A", "recovered", upgrade="u1", added=True),
+            row(2, "B", "full", upgrade="u2", added=False),
+            {k: v for k, v in row(3, "A+", "full", upgrade="u3", added=True).items() if k != "evidence_status"},
+        ]
+        summary = backtest.summarize(results)
+        self.assertEqual(summary["pairs"], 3)
+        self.assertEqual(summary["ungraded"], 1)
+        self.assertEqual(summary["by_lineage_grade"]["?"]["pairs"], 1)
+        self.assertEqual(summary["by_lineage_grade"]["?"]["added_conflicts"], 1)
+        self.assertEqual(summary["by_lineage_grade"]["B"]["pairs"], 1)
+        self.assertEqual(summary["by_lineage_grade"]["A+"]["pairs"], 1)
+        self.assertNotIn("A", summary["by_lineage_grade"])
+
+        table = backtest.outcome_table(results, "abc")
+        self.assertEqual(table["lineages"], {"upstream": {"upgrades": 2, "grades": {
+            "A+": {"measured": 1, "more_work": 1, "unknown": 0},
+            "B": {"measured": 1, "more_work": 0, "unknown": 0},
+        }}})
 
     def test_comment_reports_the_track_record_only_when_it_applies(self):
         self.write("app/src/main/A.kt", "one\nhook\ntwo\nthree\n")
