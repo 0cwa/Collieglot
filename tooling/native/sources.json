@@ -1,9 +1,9 @@
 {
   "translator": {
     "url": "https://github.com/0cwa/translator-rs.git",
-    "commit": "0136c98401bfc0ef5253aee3852743471d3d5adc",
-    "tree": "b054e1edc36d37f904d34d410aac88532fd5531a",
-    "result_tree": "b054e1edc36d37f904d34d410aac88532fd5531a",
+    "commit": "0558848199af811fea5c544872efcfb637c0a89e",
+    "tree": "a744a17503d6df60969de4c6a1646f1476b7714a",
+    "result_tree": "a744a17503d6df60969de4c6a1646f1476b7714a",
     "gitlinks": {}
   },
   "slimt": {

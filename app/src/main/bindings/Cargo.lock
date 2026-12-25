@@ -3167,7 +3167,6 @@ dependencies = [
 [[package]]
 name = "translator-asr"
 version = "0.1.0"
-source = "git+https://github.com/DavidVentura/translator-rs.git#e0ceb1c17319ab778552e5ff8aa1d1e051e94a3a"
 dependencies = [
  "tinyasr",
  "translator-core",

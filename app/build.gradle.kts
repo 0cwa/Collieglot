@@ -342,7 +342,7 @@ fun verifyCargoLock(root: File) {
   val localDependencies = packages.filter { it["source"] == null && File(it["manifest_path"] as String).parentFile.canonicalFile != root.canonicalFile }
   val approved = if (root.canonicalFile == bindingsRootDir.canonicalFile) {
     val source = nativePreparationRoot.asFile
-    val names = listOf("align", "core", "dictionary", "doc", "gpu", "live", "mucab", "ocr", "pdf", "raster", "render", "tracker", "translate", "transliterate", "tts")
+    val names = listOf("align", "asr", "core", "dictionary", "doc", "gpu", "live", "mucab", "ocr", "pdf", "raster", "render", "tracker", "translate", "transliterate", "tts")
     (names.associate { "translator-$it" to source.resolve("translator/crates/translator-$it/Cargo.toml").canonicalFile } +
       mapOf("translator" to source.resolve("translator/Cargo.toml").canonicalFile,
         "slimt-sys" to source.resolve("slimt/Cargo.toml").canonicalFile))
