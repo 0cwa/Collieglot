@@ -6857,5 +6857,483 @@
       "target": "en"
     }
   ],
+  "speech": [
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-ar",
+      "installPath": "bin/asr/tinyasr/ar.tzf",
+      "installed": {
+        "length": 47732701,
+        "sha256": "9d7104277ee5cb5e6e2b66ad135ea1eea841ea43b1eb4108227e1ad47bcfaf41"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/ar.tzf.gz",
+      "wire": {
+        "length": 31288207,
+        "sha256": "5fe1ead077de58c3ad899b9ca8f25bf64797872ca8f8a380d41a8ed927e8cbb4"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-be",
+      "installPath": "bin/asr/tinyasr/be.tzf",
+      "installed": {
+        "length": 41182431,
+        "sha256": "9a7deed4e0a6d5e9a6c700b4f50a450fccd0866c13aebea8cd6600aca3491e40"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/be.tzf.gz",
+      "wire": {
+        "length": 36771925,
+        "sha256": "550c75a2e67f7d9a8f9a294a30d174ea3d4e6823035ce7905581f034c406f744"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-bg-sr-hr-bs-sl-mk",
+      "installPath": "bin/asr/tinyasr/bg-sr-hr-bs-sl-mk.tzf",
+      "installed": {
+        "length": 41178617,
+        "sha256": "e368b3d48c6cf6d33f7b601eda3eed32c29240ac84ee03950daedcc41e4f9eb3"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/bg-sr-hr-bs-sl-mk.tzf.gz",
+      "wire": {
+        "length": 36792926,
+        "sha256": "633afa5ce0d5f8395bf340c40d74135e8c688e9039d7a29b2f3793ceb1fe55a9"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-bn",
+      "installPath": "bin/asr/tinyasr/bn.tzf",
+      "installed": {
+        "length": 40115488,
+        "sha256": "4ffebaba81f6b29ea4a17e36c7027469b582ef53bd813c640176db3418bb8d04"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/bn.tzf.gz",
+      "wire": {
+        "length": 35834382,
+        "sha256": "acf676cdf33b97072f83224a5af7af105f1a4d86d7e448b6a4afc5d387cba791"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-el",
+      "installPath": "bin/asr/tinyasr/el.tzf",
+      "installed": {
+        "length": 40113843,
+        "sha256": "1812d4438bf59356ffc03658f2a6889b59a7dec00269f3735a0c7465e55c5c6a"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/el.tzf.gz",
+      "wire": {
+        "length": 35845004,
+        "sha256": "d3f8672c1908d2bcc34c92ee33b32ea89deea0c0e94559b923d5b4a7f3cc2361"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-en-es-it-pt",
+      "installPath": "bin/asr/tinyasr/en-es-it-pt.tzf",
+      "installed": {
+        "length": 36923569,
+        "sha256": "93d31b5893148bc52012611ad0075fd84d1b51eee5b32bac8fca39fa1c8afdf3"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/en-es-it-pt.tzf.gz",
+      "wire": {
+        "length": 32201841,
+        "sha256": "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-en-ru-uk",
+      "installPath": "bin/asr/tinyasr/en-ru-uk.tzf",
+      "installed": {
+        "length": 38257705,
+        "sha256": "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/en-ru-uk.tzf.gz",
+      "wire": {
+        "length": 33400935,
+        "sha256": "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-fa",
+      "installPath": "bin/asr/tinyasr/fa.tzf",
+      "installed": {
+        "length": 40114515,
+        "sha256": "a80a02ad9ebf8d07b44ab748f7117a76406dab060b4db24d919095e4aab18d8e"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/fa.tzf.gz",
+      "wire": {
+        "length": 35815700,
+        "sha256": "aaec798b1752cac92070a21f76ade1eb5773d118990345006f92891978a81514"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-fr-de",
+      "installPath": "bin/asr/tinyasr/fr-de.tzf",
+      "installed": {
+        "length": 37013290,
+        "sha256": "18d414e8063fc51930fde88790432d1072043f8a23962c494371471d3cdbb4dc"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/fr-de.tzf.gz",
+      "wire": {
+        "length": 32274593,
+        "sha256": "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-gu-bn-pa-si-or-as",
+      "installPath": "bin/asr/tinyasr/gu-bn-pa-si-or-as.tzf",
+      "installed": {
+        "length": 42788832,
+        "sha256": "51e11a0bd0b8f4d5ca1f5fd30211fb9f5f06e9de6a19a7a14af079e7c96bbab1"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/gu-bn-pa-si-or-as.tzf.gz",
+      "wire": {
+        "length": 38290793,
+        "sha256": "5199fb8981ed019731d7baa1b078043607814b9c10ee76f0ef741a4583d9c83d"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-he",
+      "installPath": "bin/asr/tinyasr/he.tzf",
+      "installed": {
+        "length": 42249722,
+        "sha256": "5e31c234cc34fa53237b0064ddf077f2d82379948b7897390817b63c9e6e02bf"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/he.tzf.gz",
+      "wire": {
+        "length": 37799563,
+        "sha256": "dcda824d137c690816796803af6dfccaab82beb3a1d9387e446803b12aa2d365"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-hi-mr-ur",
+      "installPath": "bin/asr/tinyasr/hi-mr-ur.tzf",
+      "installed": {
+        "length": 42916681,
+        "sha256": "8b936c34c4aa1857425c016e5e304db87419129d3509835fd539ade5ddd4a133"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/hi-mr-ur.tzf.gz",
+      "wire": {
+        "length": 31845599,
+        "sha256": "5f537351717b1770462a9d5b5c073e02a8f861b7610afcf517f7b7127cff3840"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-hu-fi-et",
+      "installPath": "bin/asr/tinyasr/hu-fi-et.tzf",
+      "installed": {
+        "length": 42240304,
+        "sha256": "0195c174615b8ebf537631b4d7e701afccb4267fbca371d0db6b58ab89790566"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/hu-fi-et.tzf.gz",
+      "wire": {
+        "length": 37774766,
+        "sha256": "1a9748a89206e1dd0d34111d36e9c26e6ce81118da9258287601adcaaebca353"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-id-ms",
+      "installPath": "bin/asr/tinyasr/id-ms.tzf",
+      "installed": {
+        "length": 37020915,
+        "sha256": "6cf71c6dff66da4e56b82cba4aa1b2042674cd3da3ba599e84e9fdf9b3533b3b"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/id-ms.tzf.gz",
+      "wire": {
+        "length": 31307751,
+        "sha256": "6182c427226c7ac59e92690fb86cde8414eba8ecb41af1d048bfb19d0e552756"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-ja",
+      "installPath": "bin/asr/tinyasr/ja.tzf",
+      "installed": {
+        "length": 43302166,
+        "sha256": "a26b9d0a81371d26fd8bb53feff6488051496d9843da86a74f5838dc560b6da8"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/ja.tzf.gz",
+      "wire": {
+        "length": 38764152,
+        "sha256": "a45ae9ceefd835f445129186d305162ee40a2c7603b2c8bd762e4a51cbb303d7"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-ka-hy",
+      "installPath": "bin/asr/tinyasr/ka-hy.tzf",
+      "installed": {
+        "length": 41183471,
+        "sha256": "597b4283e5d0656afa6442e6e01d080370b4706e089fc518c429cc75a971d2df"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/ka-hy.tzf.gz",
+      "wire": {
+        "length": 36813389,
+        "sha256": "28977ea8f4dae34968e1bc8f717dc8c34773fdbad97e5991c4fa369e22e5d73b"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-ko",
+      "installPath": "bin/asr/tinyasr/ko.tzf",
+      "installed": {
+        "length": 42241406,
+        "sha256": "e35c44fd5da9f41daed7a7a2f18ef5cf3c00946a828de698258a28dce367dc4b"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/ko.tzf.gz",
+      "wire": {
+        "length": 37771646,
+        "sha256": "90628502ceb88b0d06f7d47a0d01f2a2c5be7ff5df940050c8a58837396a24f0"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-lt-lv",
+      "installPath": "bin/asr/tinyasr/lt-lv.tzf",
+      "installed": {
+        "length": 41175992,
+        "sha256": "6b9cd898258b9e7eef85879e0b41a2af56e91ca6975aa5a570ef3e5f3b388148"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/lt-lv.tzf.gz",
+      "wire": {
+        "length": 36807639,
+        "sha256": "908d833e27a77289c20ff114b9567e45836d33eb7b79af037df649906b7d6991"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-nl-sv-no-da-is-af",
+      "installPath": "bin/asr/tinyasr/nl-sv-no-da-is-af.tzf",
+      "installed": {
+        "length": 42774575,
+        "sha256": "e1e95c3cee91f2c3f812ef772588260b91312858924b791976af831baa1604be"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/nl-sv-no-da-is-af.tzf.gz",
+      "wire": {
+        "length": 38278216,
+        "sha256": "f3953e13b986071c11fc333ae6d9ca973fc0a67e9364fb5203e4ac7082e8d234"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-pl-cs-sk",
+      "installPath": "bin/asr/tinyasr/pl-cs-sk.tzf",
+      "installed": {
+        "length": 39697123,
+        "sha256": "85fe86f3c4dd21c290d8e564def1b3c0b45c92590a39f17baf3205d16189ca84"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/pl-cs-sk.tzf.gz",
+      "wire": {
+        "length": 31813790,
+        "sha256": "571550b959e5214de3d8426db75cf108eda63bb532795200c32f0838fbb91849"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-ro-sq",
+      "installPath": "bin/asr/tinyasr/ro-sq.tzf",
+      "installed": {
+        "length": 41175750,
+        "sha256": "4e87e1938a0ec5c6e709c9e8188cb206e70c85abaa02097ce4ea2d7e6da335bf"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/ro-sq.tzf.gz",
+      "wire": {
+        "length": 36809390,
+        "sha256": "3ded1e7a2330cf38ebabbf1521d90f91ab6f3c32fbf01be009910fc190546d91"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-ta-te-kn-ml",
+      "installPath": "bin/asr/tinyasr/ta-te-kn-ml.tzf",
+      "installed": {
+        "length": 43324246,
+        "sha256": "f00f25e36f8c93b2fa5dc013551082da6084efc23154eab9f60aaf35500659e4"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/ta-te-kn-ml.tzf.gz",
+      "wire": {
+        "length": 38749394,
+        "sha256": "650a602c38c3472f0edc7aed79419fa059dc1b8887dc2e49e2333503add04853"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-th-lo",
+      "installPath": "bin/asr/tinyasr/th-lo.tzf",
+      "installed": {
+        "length": 41183271,
+        "sha256": "2d80ed75a6ac3e7e7bf7a584f8ec3c879e82f100e5d0a5559147623e1764a42e"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/th-lo.tzf.gz",
+      "wire": {
+        "length": 36804890,
+        "sha256": "eb8454822468b5d6b84846cd51ad92b1714278d435cefb818f8b43de68916e5c"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-tr-az",
+      "installPath": "bin/asr/tinyasr/tr-az.tzf",
+      "installed": {
+        "length": 37020527,
+        "sha256": "7026d94521e77c9a85daa14a24a5b255cb27fce9455de2bb4d1c92a3ff2cd3e6"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/tr-az.tzf.gz",
+      "wire": {
+        "length": 31313514,
+        "sha256": "84120b4649fa4d0d44888ef149d03cac9e4cdfd895d3dd17739f07cc63c85f67"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-vi",
+      "installPath": "bin/asr/tinyasr/vi.tzf",
+      "installed": {
+        "length": 41179177,
+        "sha256": "6c4f2ad58ad6444bae8c636c98d0ed6ef8305f266bac5769d948dcb366ade31f"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/vi.tzf.gz",
+      "wire": {
+        "length": 36794081,
+        "sha256": "3181dd5e2382c447fb09e204b90dd43f5cf93d44dab32ee20bb2b162cee139bb"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "asr-tinyasr-zh",
+      "installPath": "bin/asr/tinyasr/zh.tzf",
+      "installed": {
+        "length": 49852403,
+        "sha256": "77e634e6b16298862169df056b9f279dc9d4fd13f982eccc4f690c86a35e1bdd"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "model",
+      "url": "https://offline-translator.davidv.dev/asr/1/tinyasr/zh.tzf.gz",
+      "wire": {
+        "length": 37248441,
+        "sha256": "5c381dab6ed388ac485c957835e3fe0d67edaebf00c98163b0666dabab478eea"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "support-asr-silero-vad",
+      "installPath": "bin/asr/silero_vad.onnx",
+      "installed": {
+        "length": 2204103,
+        "sha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
+      },
+      "license": "MIT",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "vad",
+      "url": "https://offline-translator.davidv.dev/support/1/silero_vad.onnx.gz",
+      "wire": {
+        "length": 1936861,
+        "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"
+      }
+    },
+    {
+      "encoding": "gzip",
+      "id": "support-asr-tinylid",
+      "installPath": "bin/asr/tinylid.bin",
+      "installed": {
+        "length": 4443098,
+        "sha256": "fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc"
+      },
+      "license": "GPL-3.0-or-later",
+      "provenance": "dkaraush-tinyasr-39021c5",
+      "role": "languageIdentifier",
+      "url": "https://offline-translator.davidv.dev/support/1/tinylid.bin.gz",
+      "wire": {
+        "length": 3878012,
+        "sha256": "3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79"
+      }
+    }
+  ],
   "version": 1
 }

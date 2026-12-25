@@ -22,6 +22,10 @@ internal class HardenedModels(context: Context) {
   }
   private val installed by lazy { InstalledModelPacks(privateRoot, policy) }
 
+  internal fun modelPolicy(): ModelPolicy = policy
+
+  internal fun privateRootDir(): File = privateRoot
+
   fun approvedPacks(): List<ModelPack> = policy.approvedPacks()
 
   fun bundles(): List<LanguageBundle> = LanguageBundle.groupApprovedPacks(approvedPacks())

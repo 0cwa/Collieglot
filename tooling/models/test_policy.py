@@ -83,5 +83,71 @@ class PolicyTest(unittest.TestCase):
         self.reject(lambda p: p['packs'][0]['assets'][0].update(license='MPL-2.0'))
         self.reject(lambda p: p['packs'][0]['assets'][0].update(url=vocabulary['url'] + '?redirect=1'))
 
+    def test_speech_policy_validation(self):
+        policy = copy.deepcopy(self.policy)
+        policy['speech'] = [
+            {
+                'id': 'asr-tinyasr-fr-de',
+                'role': 'model',
+                'installPath': 'bin/asr/tinyasr/fr-de.tzf',
+                'encoding': 'gzip',
+                'url': 'https://offline-translator.davidv.dev/asr/1/tinyasr/fr-de.tzf.gz',
+                'wire': {'sha256': '1' * 64, 'length': 1024},
+                'installed': {'sha256': '2' * 64, 'length': 2048},
+                'license': 'GPL-3.0-or-later',
+                'provenance': verify.SPEECH_PROVENANCE,
+            },
+            {
+                'id': 'support-asr-silero-vad',
+                'role': 'vad',
+                'installPath': 'bin/asr/silero_vad.onnx',
+                'encoding': 'gzip',
+                'url': 'https://offline-translator.davidv.dev/support/1/silero_vad.onnx.gz',
+                'wire': {'sha256': '3' * 64, 'length': 512},
+                'installed': {'sha256': '4' * 64, 'length': 1024},
+                'license': 'MIT',
+                'provenance': verify.SPEECH_PROVENANCE,
+            },
+            {
+                'id': 'support-asr-tinylid',
+                'role': 'languageIdentifier',
+                'installPath': 'bin/asr/tinylid.bin',
+                'encoding': 'gzip',
+                'url': 'https://offline-translator.davidv.dev/support/1/tinylid.bin.gz',
+                'wire': {'sha256': '5' * 64, 'length': 512},
+                'installed': {'sha256': '6' * 64, 'length': 1024},
+                'license': 'GPL-3.0-or-later',
+                'provenance': verify.SPEECH_PROVENANCE,
+            },
+        ]
+        verify.validate(policy)
+
+        bad_mutations = [
+            lambda p: p.update(speech='not-a-list'),
+            lambda p: p['speech'].append(copy.deepcopy(p['speech'][0])),
+            lambda p: p['speech'][0].update(extra=1),
+            lambda p: p['speech'][0].update(role='other'),
+            lambda p: p['speech'][0].update(encoding='raw'),
+            lambda p: p['speech'][0].update(installPath='bin/asr/tinyasr/other.tzf'),
+            lambda p: p['speech'][0].update(url='https://example.com/asr/1/tinyasr/fr-de.tzf.gz'),
+            lambda p: p['speech'][0].update(url=p['speech'][0]['url'] + '?x=1'),
+            lambda p: p['speech'][0].update(license='MIT'),
+            lambda p: p['speech'][1].update(license='GPL-3.0-or-later'),
+            lambda p: p['speech'][0].update(provenance='unknown'),
+            lambda p: p['speech'][2].update(installPath='../escape'),
+            lambda p: p['speech'][0]['wire'].update(length=10),
+        ]
+        for mutate in bad_mutations:
+            with self.subTest(mutate=mutate):
+                mutated = copy.deepcopy(policy)
+                mutate(mutated)
+                with self.assertRaises(ValueError):
+                    verify.validate(mutated)
+
+    def test_speech_index_matches_bundled_policy(self):
+        bundled = verify.load(ROOT / 'app/src/hardened/assets/model-policy.json')
+        speech_index = json.loads((ROOT / 'tooling/models/speech-index.json').read_text(encoding='utf-8'))
+        self.assertEqual(set(speech_index['assets'].keys()), {item['id'] for item in bundled['speech']})
+
 
 if __name__ == '__main__': unittest.main()

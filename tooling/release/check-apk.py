@@ -24,6 +24,7 @@ REQUIRED_PERMISSIONS = {
     "android.permission.POST_NOTIFICATIONS",
 }
 ALLOWED_PERMISSIONS = REQUIRED_PERMISSIONS | {
+    "android.permission.RECORD_AUDIO",
     "android.permission.WRITE_EXTERNAL_STORAGE",
     "android.permission.READ_EXTERNAL_STORAGE",
     "android.permission.MANAGE_EXTERNAL_STORAGE",
@@ -64,7 +65,7 @@ REQUIRED_SERVICES = {
     "dev.davidv.translator.assistantOverlay.TranslatorVoiceInteractionSessionService": "true",
     "dev.davidv.translator.assistantOverlay.TranslatorRecognitionService": "true",
 }
-FORBIDDEN_FEATURES = {
+OPTIONAL_ONLY_FEATURES = {
     "android.hardware.microphone",
 }
 ALLOWED_EXPORTED_COMPONENTS = {
@@ -128,11 +129,14 @@ def check_manifest(manifest, root=ROOT):
     need(REQUIRED_PERMISSIONS <= permissions, f"Missing required permissions: {REQUIRED_PERMISSIONS - permissions}")
     need(permissions <= ALLOWED_PERMISSIONS, f"Unexpected permissions: {permissions - ALLOWED_PERMISSIONS}")
 
-    features = {
-        node.get(ANDROID + "name") for node in manifest.findall("uses-feature")
-    }
-    forbidden_features = features & FORBIDDEN_FEATURES
-    need(not forbidden_features, f"Forbidden uses-feature entries present: {sorted(forbidden_features)}")
+    for node in manifest.findall("uses-feature"):
+        feature_name = node.get(ANDROID + "name")
+        if feature_name in OPTIONAL_ONLY_FEATURES:
+            required = node.get(ANDROID + "required")
+            need(
+                required is not None and required.lower() == "false",
+                f"Feature {feature_name} must be declared android:required=\"false\"",
+            )
 
     queries = manifest.find("queries")
     need(queries is not None, "Queries element missing")
@@ -200,6 +204,28 @@ def check_manifest(manifest, root=ROOT):
         need(not unexpected, f"Unexpected exported {tag} components: {sorted(unexpected)}")
 
 
+def check_speech_policy(policy_data, catalog_data):
+    expected = {}
+    for pack_id, pack in catalog_data.get("packs", {}).items():
+        if pack.get("feature") != "asr" and not pack_id.startswith("support-asr"):
+            continue
+        files = pack.get("files", [])
+        need(len(files) == 1, f"Expected single file in speech pack {pack_id}")
+        item = files[0]
+        expected[pack_id] = (item["role"], item["installPath"], item["url"], item["sizeBytes"])
+    need(bool(expected), "Catalog index contains no speech entries")
+    speech = policy_data.get("speech")
+    need(isinstance(speech, list), "Packaged policy is missing pinned speech assets")
+    actual = {
+        item["id"]: (item["role"], item["installPath"], item["url"], item["wire"]["length"])
+        for item in speech
+    }
+    need(
+        len(speech) == len(expected) and actual == expected,
+        "Packaged policy speech entries must exactly cover every speech asset from index_v7.json",
+    )
+
+
 def check(apk):
     sdk = Path(os.environ["ANDROID_HOME"])
     analyzer = sdk / "cmdline-tools/latest/bin/apkanalyzer"
@@ -227,9 +253,12 @@ def check(apk):
             tuple("zh-Hant" if entry[key] == "zh_hant" else entry[key] for key in ("from", "to"))
             for entry in discovery["packs"].values()
         }
-        packs = json.loads(policy)["packs"]
+        policy_data = json.loads(policy)
+        packs = policy_data["packs"]
         need(len(packs) == len(expected_routes) and {(pack["source"], pack["target"]) for pack in packs} == expected_routes,
              "Packaged policy must cover every direction from the pinned catalog")
+        catalog_data = json.loads(archive.read("assets/index_v7.json"))
+        check_speech_policy(policy_data, catalog_data)
         need("assets/third-party-notices.txt.gzip" in archive.namelist(), "Third-party notices missing")
 
 

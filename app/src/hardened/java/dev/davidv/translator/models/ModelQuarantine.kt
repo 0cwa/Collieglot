@@ -208,6 +208,7 @@ internal fun deadlineMillis(length: Long): Long = minOf(3_600_000L, 120_000L + (
 internal class HttpsModelSource(
   private val cancelled: () -> Boolean = { false },
   private val connect: (URI) -> HttpsURLConnection = { it.toURL().openConnection() as HttpsURLConnection },
+  private val isApprovedOrigin: (URI) -> Boolean = ::approvedModelOrigin,
 ) : ModelSource {
   // An instance-local context ignores changes to HttpsURLConnection's global default socket factory.
   private val ssl = SSLContext.getInstance("TLS").apply { init(null, null, null) }.socketFactory
@@ -215,12 +216,17 @@ internal class HttpsModelSource(
   override fun open(
     asset: ModelAsset,
     deadlineNanos: Long,
+  ): InputStream = openUrl(asset.url, deadlineNanos)
+
+  internal fun openUrl(
+    rawUrl: String,
+    deadlineNanos: Long,
   ): InputStream {
-    var uri = URI(asset.url)
+    var uri = URI(rawUrl)
     val origin = uri.rawAuthority
     repeat(4) { redirect ->
       if (cancelled()) throw CancellationException("model download cancelled")
-      if (uri.rawAuthority != origin || !approvedModelOrigin(uri)) throw IOException("unapproved download origin")
+      if (uri.rawAuthority != origin || !isApprovedOrigin(uri)) throw IOException("unapproved download origin")
       val remaining = remainingMillis(deadlineNanos)
       val connection = connect(uri)
       try {

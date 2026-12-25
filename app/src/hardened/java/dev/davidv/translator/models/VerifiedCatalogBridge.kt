@@ -278,6 +278,7 @@ internal class VerifiedCatalogBridge(
   private val specsProvider: () -> Map<Pair<String, String>, TranslationPackSpec>,
   private val linker: VerifiedFileLinker = AndroidVerifiedFileLinker,
   private val onSyncWarning: (String, Throwable) -> Unit = { _, _ -> },
+  private val speechFiles: VerifiedSpeechFiles? = null,
 ) : VerifiedTranslationHook {
   private val installMutex = Mutex()
   private val syncLock = Any()
@@ -354,6 +355,7 @@ internal class VerifiedCatalogBridge(
 
   override fun onCatalogFilesDeleted(deletedRelativePaths: List<String>) {
     if (deletedRelativePaths.isEmpty()) return
+    speechFiles?.onCatalogFilesDeleted(deletedRelativePaths)
     val deletedSet = deletedRelativePaths.toSet()
     val specs = specsProvider()
     var removedAny = false
@@ -372,15 +374,47 @@ internal class VerifiedCatalogBridge(
     }
   }
 
+  override fun isSpeechTask(
+    packId: String,
+    installPath: String,
+  ): Boolean = speechFiles?.isSpeechTask(packId, installPath) == true
+
+  override suspend fun installVerifiedSpeech(
+    packId: String,
+    installPath: String,
+    baseDir: File,
+    isCancelled: () -> Boolean,
+    onProgress: (bytesRead: Long, totalBytes: Long) -> Unit,
+  ) {
+    val speech = speechFiles ?: throw IOException("Verified speech store is not configured")
+    withContext(Dispatchers.IO) {
+      speech.install(packId, installPath, baseDir, isCancelled, onProgress)
+    }
+  }
+
+  override fun verifySpeechBeforeLoad(
+    baseDir: File,
+    requireLanguageId: Boolean,
+  ) {
+    val speech = speechFiles ?: throw IOException("Verified speech store is not configured")
+    speech.verifyBeforeLoad(baseDir, requireLanguageId)
+  }
+
+  override fun isDiskCatalogSpeechApproved(catalogJson: String): Boolean {
+    val speech = speechFiles ?: return false
+    return speech.isDiskCatalogSpeechApproved(catalogJson)
+  }
+
   override fun syncCatalog(
     catalogRepository: CatalogRepository,
     filePathManager: FilePathManager,
   ) {
+    val baseDir = filePathManager.currentBaseDir()
     val changed =
       syncDirectories(
-        baseDir = filePathManager.currentBaseDir(),
+        baseDir = baseDir,
         translationSpecs = specsProvider(),
-      )
+      ) or (speechFiles?.syncDirectory(baseDir) == true)
     if (changed) {
       catalogRepository.refresh()
     }
@@ -473,12 +507,21 @@ internal class VerifiedCatalogBridge(
     fun create(
       context: Context,
       specsProvider: () -> Map<Pair<String, String>, TranslationPackSpec>,
-    ): VerifiedCatalogBridge =
-      VerifiedCatalogBridge(
-        backend = AndroidVerifiedStoreBackend(HardenedModels(context)),
+    ): VerifiedCatalogBridge {
+      val models = HardenedModels(context)
+      return VerifiedCatalogBridge(
+        backend = AndroidVerifiedStoreBackend(models),
         specsProvider = specsProvider,
         linker = AndroidVerifiedFileLinker,
         onSyncWarning = { msg, err -> Log.w(TAG, msg, err) },
+        speechFiles =
+          VerifiedSpeechFiles(
+            privateRoot = models.privateRootDir(),
+            privateFilesDir = context.applicationContext.filesDir.canonicalFile,
+            policy = models.modelPolicy(),
+            onSyncWarning = { msg, err -> Log.w(TAG, msg, err) },
+          ),
       )
+    }
   }
 }

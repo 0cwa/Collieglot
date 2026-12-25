@@ -1,0 +1,33 @@
+{
+  "assets": {
+    "asr-tinyasr-ar": "e5b5af55e1ffcb6a8810ac80c3f84070c519e02d",
+    "asr-tinyasr-be": "4511fad2161cfce94c09f848f9a7ce9930f0c2af",
+    "asr-tinyasr-bg-sr-hr-bs-sl-mk": "b9ac452fb4267758da0232cb4420d6fa2fa7e804",
+    "asr-tinyasr-bn": "ee34ebaeaf5d2688142e9a1fb9daab21744f19a0",
+    "asr-tinyasr-el": "5818dac493899ecc51719473660717419e3ff072",
+    "asr-tinyasr-en-es-it-pt": "fa7fd4dd5521159511303a93b307cef17dfbd7b7",
+    "asr-tinyasr-en-ru-uk": "b3c9fc7d8f0270eaeae847dfb85d43e81450308f",
+    "asr-tinyasr-fa": "548616f1c77cf1bc24e23b851b1d4f83310f2871",
+    "asr-tinyasr-fr-de": "12ade73014b8d33d2b7b12fa23b8e8fd5e9180e0",
+    "asr-tinyasr-gu-bn-pa-si-or-as": "55dd275c1bdfaf5ed1d01f5681bac8d145a0c1f2",
+    "asr-tinyasr-he": "31950e1a4d12af7f8964f91aefaf7d0b8449eb45",
+    "asr-tinyasr-hi-mr-ur": "27176a4e7ca0cb5f1b4fe709a5c60c257c372aeb",
+    "asr-tinyasr-hu-fi-et": "06470ed242f8447ce4fbd9ff5474ab6a1bc18161",
+    "asr-tinyasr-id-ms": "e62b09365ba24bfeb475a8704dd6c37104669bf6",
+    "asr-tinyasr-ja": "72c82e4d2acc91d8a00adabec8f50d2e7c1266e4",
+    "asr-tinyasr-ka-hy": "912d07579523bce90740b97f6c34507873ecd3dd",
+    "asr-tinyasr-ko": "f9bdfb76ffc02fc10a2ae16b1b759f62f5679b08",
+    "asr-tinyasr-lt-lv": "86b59bf69fd4cba0d93dbf651f8c6f20320f57d8",
+    "asr-tinyasr-nl-sv-no-da-is-af": "3899856af968762647f00c6d296a93497e87b93b",
+    "asr-tinyasr-pl-cs-sk": "793fdfaa21522e330f0e2d62b8bd8154be4d40df",
+    "asr-tinyasr-ro-sq": "46092b338d97dc2892daa5025f33ea5ce5cccf6c",
+    "asr-tinyasr-ta-te-kn-ml": "023013fca051f4992c716fc187a42eb3ffd15deb",
+    "asr-tinyasr-th-lo": "63c26a1290c918b402e7cb198f3a9e934bc73ff5",
+    "asr-tinyasr-tr-az": "1aaa2c366bd33dc6d269f126d5704a2b4aecc2c7",
+    "asr-tinyasr-vi": "eeb9ddeb0ea627bf6e808eb1381d3c5a2d6fd790",
+    "asr-tinyasr-zh": "ba43ae0609a817720c61a403bf7f7dd3039740b4",
+    "support-asr-silero-vad": "a7c248644718ed29544de783889463a292995045",
+    "support-asr-tinylid": "80dfd7679551ab9c2e8e4319e77810aeadea3dd8"
+  },
+  "tinyasrCommit": "39021c5372df3d311c9968583c60331e03ab097b"
+}

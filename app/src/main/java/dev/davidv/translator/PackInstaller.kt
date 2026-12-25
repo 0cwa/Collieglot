@@ -75,16 +75,19 @@ class PackInstaller(
     }
     val catalog = catalogRepository.catalog.value
     val verifiedGroups = linkedMapOf<TranslationPackSpec, MutableList<DownloadTask>>()
+    val verifiedSpeechTasks = mutableListOf<DownloadTask>()
     val standardTasks = mutableListOf<DownloadTask>()
     for (task in plan.tasks) {
       val spec = catalog.translationPackSpec(task.packId)
-      if (spec != null && hook.hasApprovedPack(spec.fromCode, spec.toCode)) {
-        verifiedGroups.getOrPut(spec) { mutableListOf() }.add(task)
-      } else {
-        standardTasks.add(task)
+      when {
+        spec != null && hook.hasApprovedPack(spec.fromCode, spec.toCode) ->
+          verifiedGroups.getOrPut(spec) { mutableListOf() }.add(task)
+        hook.isSpeechTask(task.packId, task.installPath) ->
+          verifiedSpeechTasks.add(task)
+        else -> standardTasks.add(task)
       }
     }
-    if (verifiedGroups.isEmpty()) {
+    if (verifiedGroups.isEmpty() && verifiedSpeechTasks.isEmpty()) {
       installStandardPlan(plan, onProgress)
       return
     }
@@ -97,6 +100,57 @@ class PackInstaller(
     }
     for ((spec, tasks) in verifiedGroups) {
       installVerifiedGroup(hook, spec, tasks, onProgress)
+    }
+    for (task in verifiedSpeechTasks) {
+      installVerifiedSpeechTask(hook, task, onProgress)
+    }
+  }
+
+  private suspend fun installVerifiedSpeechTask(
+    hook: VerifiedTranslationHook,
+    task: DownloadTask,
+    onProgress: (Long) -> Unit,
+  ) {
+    val done = Job()
+    val earlierOwner =
+      synchronized(fileOwners) {
+        val owner = fileOwners[task.installPath]
+        if (owner == null) fileOwners[task.installPath] = done
+        owner
+      }
+    try {
+      earlierOwner?.join()
+      val expectedBytes = task.sizeBytes.toLong()
+      var reported = 0L
+      val callerContext = currentCoroutineContext()
+      hook.installVerifiedSpeech(
+        packId = task.packId,
+        installPath = task.installPath,
+        baseDir = catalogRepository.currentBaseDir(),
+        isCancelled = { !callerContext.isActive },
+        onProgress = { bytesRead, totalBytes ->
+          if (totalBytes > 0L && expectedBytes > 0L) {
+            val scaled =
+              ((bytesRead.toDouble() / totalBytes.toDouble()) * expectedBytes)
+                .toLong()
+                .coerceIn(0L, expectedBytes)
+            val delta = scaled - reported
+            if (delta > 0L) {
+              reported += delta
+              onProgress(delta)
+            }
+          }
+        },
+      )
+      withContext(Dispatchers.IO) { catalogRepository.refresh() }
+      val remaining = expectedBytes - reported
+      if (remaining > 0L) {
+        onProgress(remaining)
+      }
+      Log.i(TAG, "Installed verified speech ${task.packId}:${task.installPath}")
+    } finally {
+      synchronized(fileOwners) { fileOwners.values.removeAll { it === done } }
+      done.complete()
     }
   }
 
@@ -201,6 +255,9 @@ class PackInstaller(
     installation: PackInstallation,
     onProgress: (Long) -> Unit,
   ) {
+    if (verifiedHook?.isSpeechTask(task.packId, task.installPath) == true) {
+      throw IOException("Speech asset ${task.packId}:${task.installPath} must use verified install")
+    }
     val expected = task.sizeBytes.toLong()
     if (catalogRepository.catalog.value.downloadTaskInstalled(task)) {
       Log.i(TAG, "Reusing installed ${task.packId}:${task.installPath}")

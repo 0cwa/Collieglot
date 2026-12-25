@@ -192,6 +192,8 @@ def check_output(directory, index, routes, wire_lengths, baseline, objects):
                 or record.get("uncompressedSize", installed["length"]) != installed["length"]):
                 raise ValueError(f"Incorrect installed commitment: {url}")
     expected = {"version": 1, "packs": policy_packs(routes, receipts, baseline)}
+    if "speech" in baseline:
+        expected["speech"] = baseline["speech"]
     if verify.load(directory / "model-policy.json") != expected:
         raise ValueError("Generated policy differs from verified inventory")
 
@@ -221,7 +223,10 @@ def main():
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         receipts = dict(pool.map(fetch, sorted(wire_lengths.items())))
-    policy = verify.validate({"version": 1, "packs": policy_packs(routes, receipts, baseline)})
+    new_policy = {"version": 1, "packs": policy_packs(routes, receipts, baseline)}
+    if "speech" in baseline:
+        new_policy["speech"] = baseline["speech"]
+    policy = verify.validate(new_policy)
     args.output.mkdir(parents=True, exist_ok=True)
     for filename, content in (
         ("model-policy.json", policy),

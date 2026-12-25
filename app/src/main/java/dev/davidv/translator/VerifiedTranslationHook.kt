@@ -66,4 +66,28 @@ interface VerifiedTranslationHook {
     catalogRepository: CatalogRepository,
     filePathManager: FilePathManager,
   )
+
+  /** Returns true when a download task targets an on-device speech asset or speech directory. */
+  fun isSpeechTask(
+    packId: String,
+    installPath: String,
+  ): Boolean = false
+
+  /** Downloads, SHA-256 verifies, and projects a policy-pinned speech asset into [baseDir]. */
+  suspend fun installVerifiedSpeech(
+    packId: String,
+    installPath: String,
+    baseDir: File,
+    isCancelled: () -> Boolean,
+    onProgress: (bytesRead: Long, totalBytes: Long) -> Unit,
+  ) {}
+
+  /** Verifies that all speech assets under [baseDir] are pinned, regular, private files before loading. */
+  fun verifySpeechBeforeLoad(
+    baseDir: File,
+    requireLanguageId: Boolean,
+  ) {}
+
+  /** Returns true if a cached on-disk catalog's ASR pack closure matches the pinned speech policy. */
+  fun isDiskCatalogSpeechApproved(catalogJson: String): Boolean = true
 }
