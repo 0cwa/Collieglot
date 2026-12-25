@@ -108,12 +108,14 @@ import dev.davidv.translator.ui.components.SplitHandle
 import dev.davidv.translator.ui.components.StyledTextFieldFocusController
 import dev.davidv.translator.ui.components.TargetTabsHeader
 import dev.davidv.translator.ui.components.TranslationField
+import dev.davidv.translator.ui.components.VoiceInput
 import dev.davidv.translator.ui.components.ZoomableImageViewer
 import dev.davidv.translator.ui.components.rememberImageSourceActions
 import dev.davidv.translator.ui.components.wordAt
 import dev.davidv.translator.ui.components.wordRangeAt
 import dev.davidv.translator.ui.theme.AppLayout
 import dev.davidv.translator.ui.theme.LayoutDensity
+import dev.davidv.translator.ui.theme.LocalAppSurfaces
 import dev.davidv.translator.ui.theme.TranslatorTheme
 import dev.davidv.translator.ui.theme.appCanvasColor
 import kotlinx.coroutines.flow.SharedFlow
@@ -130,6 +132,7 @@ fun MainScreen(
   inputTransliteration: String?,
   output: TranslatedText?,
   from: Language,
+  inputLanguage: Language = from,
   to: Language,
   targetTabs: List<Language> = listOf(to),
   detectedLanguage: Language?,
@@ -166,6 +169,7 @@ fun MainScreen(
   onTtsVoiceSelected: (String, String) -> Unit = { _, _ -> },
   onSpeakInput: (String, Language) -> Unit = { _, _ -> },
   onSpeakOutput: (String, Language) -> Unit = { _, _ -> },
+  voiceInput: VoiceInput = VoiceInput.NONE,
   launchMode: LaunchMode,
   pendingSharedImage: SharedFlow<android.net.Uri>? = null,
   isAutoSource: Boolean = false,
@@ -175,7 +179,7 @@ fun MainScreen(
   var outputTapMode by remember { mutableStateOf(OutputTapMode.None) }
   var inputDictMode by remember { mutableStateOf(false) }
   val hasAnyAlternatives = output?.alternatives?.isNotEmpty() == true
-  val hasSourceDictionary = languageState.availabilityFor(from)?.dictionaryFiles == true
+  val hasSourceDictionary = languageState.availabilityFor(inputLanguage)?.dictionaryFiles == true
   val hasTargetDictionary = languageState.availabilityFor(to)?.dictionaryFiles == true
   val canInputDict = hasSourceDictionary && input.isNotBlank()
   // A mode whose toggle is no longer offered would strand as an invisible tap
@@ -350,11 +354,11 @@ fun MainScreen(
           val renderInputCard: @Composable (Modifier) -> Unit = { cardModifier ->
             val isOtherAudioActive = speech.target.let { it != null && it != SpeechTarget.INPUT }
             val canSpeakInput =
-              input.isNotBlank() && languageState.availabilityFor(from)?.ttsFiles == true && !isOtherAudioActive
+              input.isNotBlank() && languageState.availabilityFor(inputLanguage)?.ttsFiles == true && !isOtherAudioActive
             InputSection(
               input = input,
               inputTransliteration = inputTransliteration,
-              from = from,
+              from = inputLanguage,
               onMessage = onMessage,
               focusController = inputFocusController,
               fontFactor = settings.fontFactor,
@@ -373,10 +377,12 @@ fun MainScreen(
               onSpeakInput = onSpeakInput,
               onStopAudio = onStopAudio,
               showSourceRow = launchMode == LaunchMode.Normal,
+              voiceInput = voiceInput,
               sourceActions = sourceActions,
               onCameraClick = onLiveCamera,
               screenTranslateEnabled = settings.experimentalScreenTranslate,
               isAutoSource = isAutoSource,
+              detectedInstalled = detectedInstalled,
               detectedSection = detectedLanguageSection,
               modifier = cardModifier.testTag("export-section:Input"),
             )

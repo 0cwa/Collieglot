@@ -9,10 +9,14 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import uniffi.bindings.CatalogException
 import uniffi.bindings.CatalogHandle
+import uniffi.bindings.CpuCores
 import uniffi.bindings.DocumentProgressEvent
 import uniffi.bindings.DocumentProgressSink
+import uniffi.bindings.InferenceCpuProbe
 import uniffi.bindings.PdfImages
+import uniffi.bindings.SpeechTranscription
 import uniffi.bindings.TxtLayout
+import uniffi.translator_asr.TranscriptionListener
 import uniffi.translator_core.TaskInstall
 import java.io.File
 import java.nio.ByteBuffer
@@ -239,6 +243,7 @@ class LanguageCatalog private constructor(
                 ocrFiles = row.availability.ocrFiles,
                 dictionaryFiles = row.availability.dictionaryFiles,
                 ttsFiles = row.availability.ttsFiles,
+                asrFiles = BuildConfig.HAS_OFFLINE_ASR && row.availability.asrFiles,
               ),
           )
         }
@@ -291,9 +296,38 @@ class LanguageCatalog private constructor(
     word: String,
   ): WordWithTaggedEntries? = handle.lookupDictionary(language.code, word)
 
+  @Throws(CatalogException::class)
+  fun startTranscription(
+    spoken: SpokenLanguage,
+    listener: TranscriptionListener,
+  ): SpeechTranscription {
+    if (!BuildConfig.HAS_OFFLINE_ASR) {
+      throw CatalogException.Other(reason = "Offline speech recognition is disabled in this build")
+    }
+    return when (spoken) {
+      is SpokenLanguage.Known -> handle.startTranscription(spoken.language.code, listener)
+      is SpokenLanguage.Detect ->
+        handle.startTranscriptionDetecting(spoken.first.code, spoken.others.map { it.code }, listener)
+    }
+  }
+
+  fun hasSpeechModel(languageCode: String): Boolean =
+    BuildConfig.HAS_OFFLINE_ASR && handle.speechModelLanguages(languageCode).isNotEmpty()
+
+  fun speechModelLanguages(languageCode: String): List<Language> =
+    if (BuildConfig.HAS_OFFLINE_ASR) {
+      handle.speechModelLanguages(languageCode).map(languagesByCode::getValue)
+    } else {
+      emptyList()
+    }
+
   fun availabilityFor(language: Language?): LangAvailability? = language?.let { availabilityByCode[it.code] }
 
   fun hasTtsVoices(languageCode: String): Boolean = handle.hasTtsVoices(languageCode)
+
+  fun cpuCores(): CpuCores = handle.cpuCores()
+
+  fun probeInferenceCpu(): InferenceCpuProbe = handle.probeInferenceCpu()
 
   fun installedOcrEngines(languageCode: String): List<String> = handle.installedOcrEngines(languageCode)
 
@@ -560,7 +594,12 @@ class LanguageCatalog private constructor(
     languageCode: String,
     feature: Feature,
     selectedTtsPackId: String? = null,
-  ): DownloadPlan? = handle.planDownload(languageCode, feature, selectedTtsPackId)
+  ): DownloadPlan? =
+    if (feature == Feature.ASR && !BuildConfig.HAS_OFFLINE_ASR) {
+      null
+    } else {
+      handle.planDownload(languageCode, feature, selectedTtsPackId)
+    }
 
   fun planSupportDownloadByKind(kind: String): DownloadPlan? = handle.planSupportDownloadByKind(kind)
 

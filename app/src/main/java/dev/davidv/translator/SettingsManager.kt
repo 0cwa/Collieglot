@@ -50,7 +50,7 @@ class SettingsManager internal constructor(
     val defaults = AppSettings()
 
     val defaultTargetLanguageCode = prefs.getString("default_target_language", null) ?: defaults.defaultTargetLanguageCode
-    val defaultSourceLanguageCode = prefs.getString("default_source_language", null)
+    val defaultSource = prefs.getString("default_source_language", null)?.let(StoredSource::parse) ?: defaults.defaultSource
 
     val catalogIndexUrl =
       prefs.getString("catalog_index_url", null)
@@ -121,6 +121,10 @@ class SettingsManager internal constructor(
         ?: defaults.ttsVoiceOverrides
     val ttsReadUrlsAndHashtags =
       prefs.getBoolean("tts_read_urls_and_hashtags", defaults.ttsReadUrlsAndHashtags)
+    val inferenceThreads =
+      InferenceThreads.parse(
+        if (prefs.contains("inference_threads")) prefs.getInt("inference_threads", 0) else null,
+      ) ?: defaults.inferenceThreads
     val clearWebTranslatorDataOnClose =
       prefs.getBoolean(
         "clear_web_translator_data_on_close",
@@ -182,7 +186,7 @@ class SettingsManager internal constructor(
 
     return AppSettings(
       defaultTargetLanguageCode = defaultTargetLanguageCode,
-      defaultSourceLanguageCode = defaultSourceLanguageCode,
+      defaultSource = defaultSource,
       catalogIndexUrl = catalogIndexUrl,
       backgroundMode = backgroundMode,
       minConfidence = minConfidence,
@@ -203,6 +207,7 @@ class SettingsManager internal constructor(
       ttsPlaybackSpeedOverrides = ttsPlaybackSpeedOverrides,
       ttsVoiceOverrides = ttsVoiceOverrides,
       ttsReadUrlsAndHashtags = ttsReadUrlsAndHashtags,
+      inferenceThreads = inferenceThreads,
       tapToTranslateEnabled = tapToTranslateEnabled,
       clearWebTranslatorDataOnClose = clearWebTranslatorDataOnClose,
       translatePdfImages = translatePdfImages,
@@ -240,12 +245,8 @@ class SettingsManager internal constructor(
       if (newSettings.defaultTargetLanguageCode != currentSettings.defaultTargetLanguageCode) {
         putString("default_target_language", newSettings.defaultTargetLanguageCode)
       }
-      if (newSettings.defaultSourceLanguageCode != currentSettings.defaultSourceLanguageCode) {
-        if (newSettings.defaultSourceLanguageCode != null) {
-          putString("default_source_language", newSettings.defaultSourceLanguageCode)
-        } else {
-          remove("default_source_language")
-        }
+      if (newSettings.defaultSource != currentSettings.defaultSource) {
+        putString("default_source_language", newSettings.defaultSource.encoded)
       }
       if (newSettings.catalogIndexUrl != currentSettings.catalogIndexUrl) {
         putString("catalog_index_url", newSettings.catalogIndexUrl)
@@ -292,7 +293,7 @@ class SettingsManager internal constructor(
           remove("overlay_source_language")
           remove("overlay_target_language")
         } else {
-          putString("overlay_source_language", overlayLanguages.storedSource)
+          putString("overlay_source_language", overlayLanguages.source.encoded)
           putString("overlay_target_language", overlayLanguages.targetCode)
         }
       }
@@ -313,6 +314,12 @@ class SettingsManager internal constructor(
       }
       if (newSettings.ttsReadUrlsAndHashtags != currentSettings.ttsReadUrlsAndHashtags) {
         putBoolean("tts_read_urls_and_hashtags", newSettings.ttsReadUrlsAndHashtags)
+      }
+      if (newSettings.inferenceThreads != currentSettings.inferenceThreads) {
+        when (val threads = newSettings.inferenceThreads) {
+          InferenceThreads.Auto -> remove("inference_threads")
+          is InferenceThreads.Fixed -> putInt("inference_threads", threads.threads)
+        }
       }
       if (newSettings.tapToTranslateEnabled != currentSettings.tapToTranslateEnabled) {
         putBoolean("tap_to_translate_enabled", newSettings.tapToTranslateEnabled)

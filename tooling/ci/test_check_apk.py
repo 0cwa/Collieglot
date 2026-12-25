@@ -1,0 +1,151 @@
+"""Unit tests for tooling/release/check-apk.py manifest checks."""
+
+import importlib.util
+from pathlib import Path
+import unittest
+from xml.etree import ElementTree
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("check_apk", ROOT / "tooling/release/check-apk.py")
+check_apk = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(check_apk)
+
+ANDROID = check_apk.ANDROID
+
+
+def make_valid_manifest():
+    manifest = ElementTree.Element(
+        "manifest",
+        {
+            "package": check_apk.PACKAGE,
+            ANDROID + "versionName": "0.3.2",
+            ANDROID + "versionCode": "62",
+        },
+    )
+    ElementTree.SubElement(
+        manifest,
+        "uses-sdk",
+        {ANDROID + "minSdkVersion": "23", ANDROID + "targetSdkVersion": "36"},
+    )
+    ElementTree.SubElement(
+        manifest,
+        "uses-feature",
+        {ANDROID + "name": "android.hardware.camera", ANDROID + "required": "false"},
+    )
+    for perm in sorted(check_apk.REQUIRED_PERMISSIONS):
+        ElementTree.SubElement(manifest, "uses-permission", {ANDROID + "name": perm})
+
+    queries = ElementTree.SubElement(manifest, "queries")
+    ElementTree.SubElement(queries, "package", {ANDROID + "name": check_apk.TRAILBLAZER_PACKAGE})
+    for action in ("android.media.action.IMAGE_CAPTURE", "android.speech.action.RECOGNIZE_SPEECH"):
+        intent = ElementTree.SubElement(queries, "intent")
+        ElementTree.SubElement(intent, "action", {ANDROID + "name": action})
+
+    app = ElementTree.SubElement(
+        manifest,
+        "application",
+        {
+            ANDROID + "name": "dev.davidv.translator.HardenedTranslatorApplication",
+            ANDROID + "allowBackup": "false",
+            ANDROID + "usesCleartextTraffic": "false",
+        },
+    )
+    for name, exported in check_apk.REQUIRED_ACTIVITIES.items():
+        ElementTree.SubElement(app, "activity", {ANDROID + "name": name, ANDROID + "exported": exported})
+    ElementTree.SubElement(app, "activity", {ANDROID + "name": "dev.davidv.translator.ui.components.AppCropActivity"})
+    ElementTree.SubElement(app, "activity", {ANDROID + "name": "dev.davidv.translator.ui.components.DocAlignActivity"})
+    ElementTree.SubElement(
+        app,
+        "activity-alias",
+        {
+            ANDROID + "name": "dev.davidv.translator.MainActivityBrowser",
+            ANDROID + "exported": "true",
+            ANDROID + "enabled": "false",
+        },
+    )
+    for name, exported in check_apk.REQUIRED_SERVICES.items():
+        node = ElementTree.SubElement(app, "service", {ANDROID + "name": name, ANDROID + "exported": exported})
+        if name == "dev.davidv.translator.ipc.TranslationProviderService":
+            for action in check_apk.PROVIDER_ACTIONS:
+                filt = ElementTree.SubElement(node, "intent-filter")
+                ElementTree.SubElement(filt, "action", {ANDROID + "name": action})
+    ElementTree.SubElement(
+        app,
+        "receiver",
+        {ANDROID + "name": "dev.davidv.translator.BootReceiver", ANDROID + "exported": "true"},
+    )
+    ElementTree.SubElement(
+        app,
+        "receiver",
+        {ANDROID + "name": "dev.davidv.translator.TapToTranslateDismissReceiver", ANDROID + "exported": "false"},
+    )
+    ElementTree.SubElement(
+        app,
+        "provider",
+        {ANDROID + "name": "androidx.core.content.FileProvider", ANDROID + "exported": "false"},
+    )
+    return manifest
+
+
+class CheckApkManifestTest(unittest.TestCase):
+    def test_valid_manifest_passes(self):
+        check_apk.check_manifest(make_valid_manifest())
+
+    def test_bubble_activity_must_not_be_exported(self):
+        manifest = make_valid_manifest()
+        app = manifest.find("application")
+        for node in app.findall("activity"):
+            if node.get(ANDROID + "name") == "dev.davidv.translator.BubbleActivity":
+                node.set(ANDROID + "exported", "true")
+        with self.assertRaisesRegex(SystemExit, "BubbleActivity"):
+            check_apk.check_manifest(manifest)
+
+    def test_record_audio_permission_rejected(self):
+        manifest = make_valid_manifest()
+        ElementTree.SubElement(
+            manifest,
+            "uses-permission",
+            {ANDROID + "name": "android.permission.RECORD_AUDIO"},
+        )
+        with self.assertRaisesRegex(SystemExit, "RECORD_AUDIO"):
+            check_apk.check_manifest(manifest)
+
+    def test_microphone_feature_rejected(self):
+        manifest = make_valid_manifest()
+        ElementTree.SubElement(
+            manifest,
+            "uses-feature",
+            {ANDROID + "name": "android.hardware.microphone", ANDROID + "required": "false"},
+        )
+        with self.assertRaisesRegex(SystemExit, "android.hardware.microphone"):
+            check_apk.check_manifest(manifest)
+
+    def test_unlisted_exported_components_rejected(self):
+        for tag in ("activity", "activity-alias", "service", "receiver", "provider"):
+            with self.subTest(tag=tag):
+                manifest = make_valid_manifest()
+                app = manifest.find("application")
+                ElementTree.SubElement(
+                    app,
+                    tag,
+                    {ANDROID + "name": f"dev.davidv.translator.Unexpected{tag.title()}", ANDROID + "exported": "true"},
+                )
+                with self.assertRaisesRegex(SystemExit, f"Unexpected exported {tag} components"):
+                    check_apk.check_manifest(manifest)
+
+    def test_implicitly_exported_component_rejected(self):
+        manifest = make_valid_manifest()
+        app = manifest.find("application")
+        node = ElementTree.SubElement(
+            app,
+            "activity",
+            {ANDROID + "name": "dev.davidv.translator.ImplicitExportActivity"},
+        )
+        filt = ElementTree.SubElement(node, "intent-filter")
+        ElementTree.SubElement(filt, "action", {ANDROID + "name": "android.intent.action.VIEW"})
+        with self.assertRaisesRegex(SystemExit, "Unexpected exported activity components"):
+            check_apk.check_manifest(manifest)
+
+
+if __name__ == "__main__":
+    unittest.main()

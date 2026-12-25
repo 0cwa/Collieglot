@@ -28,6 +28,18 @@
       "evidence_limit": "Source review/planning reference unless runtime evidence is explicitly stated. No proposed fork tests were executed."
     },
     {
+      "id": "S-UPSTREAM-V090",
+      "title": "Upstream v0.9.0 release merge",
+      "url": "https://github.com/DavidVentura/offline-translator/releases/tag/v0.9.0",
+      "kind": "primary_source",
+      "reviewed_as_of": "2026-12-25",
+      "revision": "cfd92e985fbcc33a02a3765e286e83ab9d2f5d79",
+      "supports": [
+        "Merged v0.9.0 (including v0.8.8 translateHtml, TinyASR voice input, inference thread controls, Auto default source, dark surface derivation, noAccessibility flavor, SRT documents, BubbleActivity, and translations)"
+      ],
+      "evidence_limit": "Merged locally for Step 5b trial. Full native/APK build requires updating 0cwa/translator-rs from 0136c98401bfc0ef5253aee3852743471d3d5adc to e0ceb1c17319ab778552e5ff8aa1d1e051e94a3a and regenerating Cargo.lock with rustc/cargo 1.88.0."
+    },
+    {
       "id": "S-DISCUSSION",
       "title": "Collie text translation proposal",
       "url": "https://github.com/0cwa/collieim-android/discussions/56",

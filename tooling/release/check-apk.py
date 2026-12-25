@@ -39,6 +39,7 @@ ALLOWED_PERMISSIONS = REQUIRED_PERMISSIONS | {
 REQUIRED_ACTIVITIES = {
     "dev.davidv.translator.MainActivity": "true",
     "dev.davidv.translator.ProcessTextActivity": "true",
+    "dev.davidv.translator.BubbleActivity": "false",
     "dev.davidv.translator.browser.BrowserActivity": "false",
     "dev.davidv.translator.ipc.ProviderAccessActivity": "false",
     "dev.davidv.translator.ipc.ProviderOnboardingActivity": "true",
@@ -63,6 +64,19 @@ REQUIRED_SERVICES = {
     "dev.davidv.translator.assistantOverlay.TranslatorVoiceInteractionSessionService": "true",
     "dev.davidv.translator.assistantOverlay.TranslatorRecognitionService": "true",
 }
+FORBIDDEN_FEATURES = {
+    "android.hardware.microphone",
+}
+ALLOWED_EXPORTED_COMPONENTS = {
+    "activity": {name for name, exported in REQUIRED_ACTIVITIES.items() if exported == "true"},
+    "activity-alias": {"dev.davidv.translator.MainActivityBrowser"},
+    "service": {name for name, exported in REQUIRED_SERVICES.items() if exported == "true"},
+    "receiver": {
+        "dev.davidv.translator.BootReceiver",
+        "androidx.profileinstaller.ProfileInstallReceiver",
+    },
+    "provider": set(),
+}
 PRODUCTION_ASSETS = {
     "assets/Readability.js",
     "assets/adblock-cosmetic.js",
@@ -81,27 +95,26 @@ def need(condition, message):
         raise SystemExit(message)
 
 
-def check(apk):
-    sdk = Path(os.environ["ANDROID_HOME"])
-    analyzer = sdk / "cmdline-tools/latest/bin/apkanalyzer"
-    aapt = sdk / "build-tools/35.0.0/aapt2"
-    manifest = ElementTree.fromstring(
-        subprocess.check_output([analyzer, "manifest", "print", apk])
-    )
-    badging = subprocess.check_output([aapt, "dump", "badging", apk], text=True).splitlines()
+def is_component_exported(node):
+    exported = node.get(ANDROID + "exported")
+    if exported is not None:
+        return exported.lower() == "true"
+    return node.find("intent-filter") is not None
+
+
+def check_manifest(manifest, root=ROOT):
     need(manifest.get("package") == PACKAGE, "Unexpected package")
     need(manifest.get(ANDROID + "versionName") == "0.3.2", "Unexpected version name")
     version_code = manifest.get(ANDROID + "versionCode")
     need(version_code == "62", "Unexpected version code")
-    changelog = ROOT / f"fastlane/metadata/android/en-US/changelogs/{version_code}.txt"
-    need(changelog.is_file(), f"Missing F-Droid changelog: {changelog.relative_to(ROOT)}")
+    changelog = root / f"fastlane/metadata/android/en-US/changelogs/{version_code}.txt"
+    need(changelog.is_file(), f"Missing F-Droid changelog: {changelog.relative_to(root)}")
     changelog_text = changelog.read_text(encoding="utf-8").strip()
     need(
         0 < len(changelog_text) <= 500
         and not any(unicodedata.category(c) == "Cc" and c not in "\n\r\t" for c in changelog_text),
-        f"Invalid F-Droid changelog: {changelog.relative_to(ROOT)}",
+        f"Invalid F-Droid changelog: {changelog.relative_to(root)}",
     )
-    need("application-label:'Collieglot'" in badging, "Unexpected application label")
     sdk_levels = manifest.find("uses-sdk")
     need(
         sdk_levels is not None
@@ -114,6 +127,12 @@ def check(apk):
     }
     need(REQUIRED_PERMISSIONS <= permissions, f"Missing required permissions: {REQUIRED_PERMISSIONS - permissions}")
     need(permissions <= ALLOWED_PERMISSIONS, f"Unexpected permissions: {permissions - ALLOWED_PERMISSIONS}")
+
+    features = {
+        node.get(ANDROID + "name") for node in manifest.findall("uses-feature")
+    }
+    forbidden_features = features & FORBIDDEN_FEATURES
+    need(not forbidden_features, f"Forbidden uses-feature entries present: {sorted(forbidden_features)}")
 
     queries = manifest.find("queries")
     need(queries is not None, "Queries element missing")
@@ -170,6 +189,27 @@ def check(apk):
     browser_alias = aliases.get("dev.davidv.translator.MainActivityBrowser")
     need(browser_alias is not None and browser_alias.get(ANDROID + "enabled") == "false",
          "MainActivityBrowser alias must stay disabled by default")
+
+    for tag, allowed in ALLOWED_EXPORTED_COMPONENTS.items():
+        exported_names = {
+            node.get(ANDROID + "name") or "<unnamed>"
+            for node in app.findall(tag)
+            if is_component_exported(node)
+        }
+        unexpected = exported_names - allowed
+        need(not unexpected, f"Unexpected exported {tag} components: {sorted(unexpected)}")
+
+
+def check(apk):
+    sdk = Path(os.environ["ANDROID_HOME"])
+    analyzer = sdk / "cmdline-tools/latest/bin/apkanalyzer"
+    aapt = sdk / "build-tools/35.0.0/aapt2"
+    manifest = ElementTree.fromstring(
+        subprocess.check_output([analyzer, "manifest", "print", apk])
+    )
+    badging = subprocess.check_output([aapt, "dump", "badging", apk], text=True).splitlines()
+    need("application-label:'Collieglot'" in badging, "Unexpected application label")
+    check_manifest(manifest)
 
     with ZipFile(apk) as archive:
         asset_paths = {name for name in archive.namelist() if name.startswith("assets/") and not name.endswith("/")}

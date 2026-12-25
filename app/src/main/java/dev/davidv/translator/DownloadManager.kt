@@ -65,6 +65,9 @@ class DownloadManager(
   // waiting ones stay Queued.
   private val ttsLanguageLocks = ConcurrentHashMap<String, Mutex>()
 
+  // Languages share speech models, and every model shares the voice detector.
+  private val asrLock = Mutex()
+
   fun enqueue(request: DownloadRequest) {
     synchronized(lock) {
       if (request.id in runs) return
@@ -89,6 +92,7 @@ class DownloadManager(
       when (request) {
         is DownloadRequest.Tts ->
           ttsLanguageLocks.getOrPut(request.language.code) { Mutex() }.withLock { install(request, run) }
+        is DownloadRequest.Asr -> asrLock.withLock { install(request, run) }
         DownloadRequest.Catalog -> fetchCatalog(run)
         else -> install(request, run)
       }
@@ -134,6 +138,7 @@ class DownloadManager(
         catalog.planTranslationDirectionDownload(request.language, request.toEnglish)
       is DownloadRequest.Dictionary -> catalog.planDownload(request.language.code, Feature.DICTIONARY)
       is DownloadRequest.Tts -> catalog.planDownload(request.language.code, Feature.TTS, request.packId)
+      is DownloadRequest.Asr -> catalog.planDownload(request.language.code, Feature.ASR)
       is DownloadRequest.OcrUpgrade -> catalog.planOcrEngineUpgrades(request.languages.map { it.code }, request.engine)
       is DownloadRequest.TranslationUpgrade -> catalog.planTranslationUpgrades(request.languages.map { it.code })
       is DownloadRequest.TtsUpgrade -> catalog.planTtsUpgrades(request.languages.map { it.code })
@@ -160,6 +165,7 @@ class DownloadManager(
         context.getString(R.string.download_failed_core, request.language.displayName)
       is DownloadRequest.Dictionary -> context.getString(R.string.download_failed_dictionary, request.language.displayName)
       is DownloadRequest.Tts -> context.getString(R.string.download_failed_tts, request.language.displayName)
+      is DownloadRequest.Asr -> context.getString(R.string.download_failed_asr, request.language.displayName)
       is DownloadRequest.OcrUpgrade -> context.getString(R.string.download_failed_ocr_batch)
       is DownloadRequest.TranslationUpgrade -> context.getString(R.string.download_failed_translation_batch)
       is DownloadRequest.TtsUpgrade -> context.getString(R.string.download_failed_tts_batch)

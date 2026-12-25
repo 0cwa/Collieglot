@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <!-- Hardened Collieglot strips on-device TinyASR microphone capture while keeping
+       ACTION_RECOGNIZE_SPEECH queries for external speech recognition apps. -->
+  <uses-feature android:name="android.hardware.microphone" tools:node="remove" />
+  <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
   <application
     android:name=".HardenedTranslatorApplication"
     android:label="${collieglotAppLabel}"
@@ -15,6 +19,20 @@
       tools:replace="android:enabled" />
     <!-- Legacy unauthenticated AIDL service stays disabled; Collieglot uses ipc.TranslationProviderService. -->
     <service android:name=".AidlTranslationService" tools:node="remove" />
+    <!-- Restore accessibility overlay service moved to app/src/full in upstream v0.9.0. -->
+    <service
+      android:name=".accessibilityOverlay.TranslatorAccessibilityService"
+      android:enabled="@bool/accessibility_service_enabled"
+      android:exported="true"
+      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+      tools:targetApi="30">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService" />
+      </intent-filter>
+      <meta-data
+        android:name="android.accessibilityservice"
+        android:resource="@xml/accessibility_service_config" />
+    </service>
     <activity
       android:name=".ui.ModelSetupActivity"
       android:exported="false"

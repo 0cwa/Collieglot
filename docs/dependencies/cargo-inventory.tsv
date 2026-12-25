@@ -21,7 +21,7 @@ bindings	base64	0.22.1	registry+https://github.com/rust-lang/crates.io-index	MIT
 bindings	bimap	0.6.3	registry+https://github.com/rust-lang/crates.io-index	Apache-2.0/MIT		default,std
 bindings	bindgen	0.69.5	registry+https://github.com/rust-lang/crates.io-index	BSD-3-Clause		default,logging,prettyplease,runtime,which-rustfmt
 bindings	bindgen	0.72.1	registry+https://github.com/rust-lang/crates.io-index	BSD-3-Clause		runtime
-bindings	bindings	0.1.0	workspace	UNDECLARED		default,dictionary,doc-align,epub,gpu,http,image-render,mucab,odt,pdf,pdf-image-translate,planar-tracker,ppocr,transliterate,tts
+bindings	bindings	0.1.0	workspace	UNDECLARED		asr,default,default-runtime,dictionary,doc-align,epub,gpu,http,image-render,mucab,odt,pdf,pdf-image-translate,planar-tracker,ppocr,transliterate,tts
 bindings	bitflags	1.3.2	registry+https://github.com/rust-lang/crates.io-index	MIT/Apache-2.0		default
 bindings	bitflags	2.13.1	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		serde,serde_core,std
 bindings	block-buffer	0.10.4	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		
@@ -77,8 +77,8 @@ bindings	encoding_rs	0.8.35	registry+https://github.com/rust-lang/crates.io-inde
 bindings	env_filter	0.1.4	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		
 bindings	equivalent	1.0.2	registry+https://github.com/rust-lang/crates.io-index	Apache-2.0 OR MIT		
 bindings	errno	0.3.14	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		std
-bindings	espeak-rs	0.1.9	git+https://github.com/DavidVentura/piper-rs#60b8daea72e8bd606086035d68a7ad7edd4a9fca	MIT		
-bindings	espeak-rs-sys	0.1.9	git+https://github.com/DavidVentura/piper-rs#60b8daea72e8bd606086035d68a7ad7edd4a9fca	MIT		default
+bindings	espeak-rs	0.1.9	git+https://github.com/DavidVentura/piper-rs#5f9ee7d41cf5b25de7ce3f8394621b980b012918	MIT		
+bindings	espeak-rs-sys	0.1.9	git+https://github.com/DavidVentura/piper-rs#5f9ee7d41cf5b25de7ce3f8394621b980b012918	MIT		default
 bindings	fast_image_resize	5.5.0	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		
 bindings	fastrand	2.5.0	registry+https://github.com/rust-lang/crates.io-index	Apache-2.0 OR MIT		alloc,default,std
 bindings	fax	0.2.7	registry+https://github.com/rust-lang/crates.io-index	MIT		
@@ -178,7 +178,7 @@ bindings	mime_guess	2.0.5	registry+https://github.com/rust-lang/crates.io-index	
 bindings	minimal-lexical	0.2.1	registry+https://github.com/rust-lang/crates.io-index	MIT/Apache-2.0		std
 bindings	miniz_oxide	0.8.9	registry+https://github.com/rust-lang/crates.io-index	MIT OR Zlib OR Apache-2.0		default,simd,simd-adler32,with-alloc
 bindings	miniz_oxide	0.9.1	registry+https://github.com/rust-lang/crates.io-index	MIT OR Zlib OR Apache-2.0		default,simd,simd-adler32,with-alloc
-bindings	mnn-sys	0.1.0	git+https://github.com/DavidVentura/mnn-sys#9c0d4527d5755de37affc5dd1517cf10073844ad	Apache-2.0		default
+bindings	mnn-sys	0.1.0	git+https://github.com/DavidVentura/mnn-sys#5d3e91767edaa1198776881cfc379556e7520a54	Apache-2.0		default
 bindings	moxcms	0.8.1	registry+https://github.com/rust-lang/crates.io-index	BSD-3-Clause OR Apache-2.0		avx,avx_luts,avx_shaper_fixed_point_paths,avx_shaper_paths,default,lut,neon,neon_luts,neon_shaper_fixed_point_paths,neon_shaper_paths,sse,sse_luts,sse_shaper_fixed_point_paths,sse_shaper_paths
 bindings	mucab	0.1.0	git+https://github.com/DavidVentura/mucab#fa6e863562bb8b7cf77d5a4156d42e86bd728f62	MIT		
 bindings	multipart	0.18.0	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		buf_redux,httparse,quick-error,safemem,server,twoway
@@ -220,7 +220,7 @@ bindings	phf_codegen	0.13.1	registry+https://github.com/rust-lang/crates.io-inde
 bindings	phf_generator	0.13.1	registry+https://github.com/rust-lang/crates.io-index	MIT		
 bindings	phf_shared	0.13.1	registry+https://github.com/rust-lang/crates.io-index	MIT		default,std
 bindings	pin-project-lite	0.2.17	registry+https://github.com/rust-lang/crates.io-index	Apache-2.0 OR MIT		
-bindings	piper-rs	0.1.9	git+https://github.com/DavidVentura/piper-rs#60b8daea72e8bd606086035d68a7ad7edd4a9fca	MIT		default,fst-normalization,japanese,mnn
+bindings	piper-rs	0.1.9	git+https://github.com/DavidVentura/piper-rs#5f9ee7d41cf5b25de7ce3f8394621b980b012918	MIT		default,fst-normalization,japanese,mnn
 bindings	pkg-config	0.3.34	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		
 bindings	png	0.18.1	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		
 bindings	portable-atomic	1.15.0	registry+https://github.com/rust-lang/crates.io-index	Apache-2.0 OR MIT		default,fallback,require-cas
@@ -315,6 +315,7 @@ bindings	threadpool	1.8.1	registry+https://github.com/rust-lang/crates.io-index	
 bindings	time	0.3.55	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		alloc,default,local-offset,std
 bindings	time-core	0.1.9	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		
 bindings	tiny_http	0.12.0	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		
+bindings	tinyasr	0.1.0	registry+https://github.com/rust-lang/crates.io-index	GPL-3.0-or-later	LICENSE	default,std
 bindings	tinystr	0.8.4	registry+https://github.com/rust-lang/crates.io-index	Unicode-3.0		alloc,zerovec
 bindings	tinyvec	1.12.0	registry+https://github.com/rust-lang/crates.io-index	Zlib OR Apache-2.0 OR MIT		alloc,default,tinyvec_macros
 bindings	tinyvec_macros	0.1.1	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0 OR Zlib		
@@ -323,8 +324,9 @@ bindings	toml	0.9.12+spec-1.1.0	registry+https://github.com/rust-lang/crates.io-
 bindings	toml_datetime	0.7.5+spec-1.1.0	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		alloc,serde,std
 bindings	toml_parser	1.1.3+spec-1.1.0	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		alloc,std
 bindings	toml_writer	1.1.2+spec-1.1.0	registry+https://github.com/rust-lang/crates.io-index	MIT OR Apache-2.0		alloc,std
-bindings	translator	0.1.0	path+app/build/verified-native/translator	MIT		dictionary,doc-align,dom-translate,epub,gpu,html,http,image-render,mucab,odt,pdf,pdf-image-translate,planar-tracker,ppocr,raster,transliterate,tts,uniffi
+bindings	translator	0.1.0	path+app/build/verified-native/translator	MIT		asr,dictionary,doc-align,dom-translate,epub,gpu,html,http,image-render,mucab,odt,pdf,pdf-image-translate,planar-tracker,ppocr,raster,transliterate,tts,uniffi
 bindings	translator-align	0.1.0	path+app/build/verified-native/translator/crates/translator-align	MIT		uniffi
+bindings	translator-asr	0.1.0	path+app/build/verified-native/translator/crates/translator-asr	GPL-3.0-or-later		uniffi
 bindings	translator-core	0.1.0	path+app/build/verified-native/translator/crates/translator-core	MIT		script-from-unicode,uniffi
 bindings	translator-dictionary	0.1.0	path+app/build/verified-native/translator/crates/translator-dictionary	MIT		-
 bindings	translator-doc	0.1.0	path+app/build/verified-native/translator/crates/translator-doc	MIT		epub,odt
