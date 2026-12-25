@@ -16,9 +16,17 @@ The Android build uses a read-only token and pulls a public build image or build
 
 Pull requests receive an advisory footprint report and **S–F** rebase burden grade via `.github/workflows/fork-footprint.yml` (read-only producer) and `.github/workflows/fork-footprint-comment.yml` (trusted `workflow_run` commenter posting the sticky `<!-- collieglot-fork-footprint -->` comment). The full report is always written to `GITHUB_STEP_SUMMARY`. The grade is advisory only: it never replaces review, tests, or `Maintenance checks`.
 
+The grader runtime scripts in `tooling/ci/` (`fork_grader_config.py`, `check_upstream_hotspots.py`, `rebase_baselines.py`, `fork_footprint.py`, `rebase_grade.py`, `backtest_rebase_grade.py`, and `verify_vendored.py`) are vendored verbatim from `0cwa/collie-release-engineering` (`tools/fork-grader/`) and configured by `tooling/ci/fork_grader.toml`. Verify vendored SHA-256 digests with:
+
+```sh
+python3 tooling/ci/verify_vendored.py
+```
+
+`Maintenance checks` runs both `verify_vendored.py` and the `test_vendored_hashes` unit test on every pull request.
+
 ### Ownership boundary
 
-- **Collieglot-owned:** `app/src/hardened/`, `app/src/androidTestHardened/`, `tooling/`, `docs/`, `.agents/`, `fastlane/`, and `.github/`. (Fork-owned runtime code in `app/src/hardened/` still caps at **A+** because semantic API coupling is not measured.)
+- **Collieglot-owned:** `app/src/hardened/`, `app/src/androidTestHardened/`, `tooling/`, `docs/`, `.agents/`, `fastlane/`, and `.github/` (configured in `hotspot.fork_owned_prefixes` in `tooling/ci/fork_grader.toml`).
 - **Upstream-owned (`DavidVentura/offline-translator`):** `app/src/main/`, `app/src/test/`, `app/src/androidTest/`, and upstream build/script files present at the fork base commit `210261853a5d8a35bbceb08e83591a53a1a03756` (excluding fork-owned directories listed above).
 
 ### Baseline and upgrade merge trailer

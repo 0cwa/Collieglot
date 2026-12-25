@@ -16,5 +16,7 @@ jobs:
           persist-credentials: false
       - name: Validate registries
         run: python3 tooling/ci/check.py
+      - name: Verify vendored fork grader hashes
+        run: python3 tooling/ci/verify_vendored.py
       - name: Exercise maintenance fixtures
         run: python3 -m unittest discover -s tooling/ci -v
