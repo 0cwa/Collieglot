@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import uniffi.bindings.CatalogException
 
 class AidlTranslationService : Service() {
   private val tag = this.javaClass.name.substringAfterLast('.')
@@ -35,6 +36,16 @@ class AidlTranslationService : Service() {
     return binder
   }
 
+  private sealed interface Outcome {
+    data class Translated(
+      val text: String,
+    ) : Outcome
+
+    data class Failed(
+      val message: String,
+    ) : Outcome
+  }
+
   private val binder =
     object : ITranslationService.Stub() {
       override fun translate(
@@ -47,67 +58,120 @@ class AidlTranslationService : Service() {
           Log.w(tag, "translate: textToTranslate or callback is null")
           return
         }
+        serve(
+          fromLanguageStr,
+          toLanguageStr,
+          callback,
+          detect = { langs -> translationCoordinator.detectLanguageRobust(textToTranslate, null, langs) },
+          translate = { from, to ->
+            when (val result = translationCoordinator.translateText(from, to, textToTranslate)) {
+              is TranslationResult.Success -> {
+                Outcome.Translated(result.result.translated)
+              }
 
-        val catalog = catalogRepository.catalog.value
-        val fromLanguage = fromLanguageStr?.takeIf { it.isNotEmpty() }?.let { catalog.languageByCode(it) }
-        val toLanguage = toLanguageStr?.takeIf { it.isNotEmpty() }?.let { catalog.languageByCode(it) }
-
-        serviceScope.launch {
-          val langs = LanguageAvailabilityState.of(catalog).sourceLanguages()
-          val from = fromLanguage ?: translationCoordinator.detectLanguageRobust(textToTranslate, null, langs)
-          if (from == null) {
-            Log.d(tag, "Could not detect language")
-            val err =
-              TranslationError().apply {
-                type = ErrorType.COULD_NOT_DETECT_LANGUAGE
-                language = null
-                message = null
+              is TranslationResult.Error -> {
+                Log.d(tag, "Translation failed")
+                Outcome.Failed(result.message)
               }
-            callback.onTranslationError(err)
-            return@launch
-          }
-          if (!langs.contains(from)) {
-            Log.d(tag, "Detected language is unavailable")
-            val err =
-              TranslationError().apply {
-                type = ErrorType.DETECTED_BUT_UNAVAILABLE
-                language = from.displayName
-                message = null
-              }
-            callback.onTranslationError(err)
-            return@launch
-          }
-          val to = toLanguage ?: catalog.languageByCode(settingsManager.settings.value.defaultTargetLanguageCode)
-          if (to == null) {
-            val err =
-              TranslationError().apply {
-                type = ErrorType.UNEXPECTED
-                language = null
-                message = getString(R.string.aidl_target_unavailable)
-              }
-            callback.onTranslationError(err)
-            return@launch
-          }
-          when (val result = translationCoordinator.translateText(from, to, textToTranslate)) {
-            is TranslationResult.Success -> {
-              val translatedText = result.result.translated
-              callback.onTranslationResult(translatedText)
             }
+          },
+        )
+      }
 
-            is TranslationResult.Error -> {
-              Log.d(tag, "Translation failed")
-              val err =
-                TranslationError().apply {
-                  type = ErrorType.UNEXPECTED
-                  language = null
-                  message = result.message
-                }
-              callback.onTranslationError(err)
+      override fun translateHtml(
+        html: String?,
+        fromLanguageStr: String?,
+        toLanguageStr: String?,
+        callback: ITranslationCallback?,
+      ) {
+        if (html == null || callback == null) {
+          Log.w(tag, "translateHtml: html or callback is null")
+          return
+        }
+        serve(
+          fromLanguageStr,
+          toLanguageStr,
+          callback,
+          detect = { langs -> translationCoordinator.detectHtmlLanguage(html, langs) },
+          translate = { from, to ->
+            try {
+              Outcome.Translated(translationCoordinator.translateHtml(from, to, html))
+            } catch (e: CatalogException.MissingAsset) {
+              Outcome.Failed("Language pair ${from.code} -> ${to.code} not installed")
+            } catch (e: CatalogException.Other) {
+              Log.e(tag, "HTML translation failed")
+              Outcome.Failed("Translation failed")
             }
+          },
+        )
+      }
+    }
+
+  private fun serve(
+    fromLanguageStr: String?,
+    toLanguageStr: String?,
+    callback: ITranslationCallback,
+    detect: suspend (List<Language>) -> Language?,
+    translate: suspend (Language, Language) -> Outcome,
+  ) {
+    val catalog = catalogRepository.catalog.value
+    val fromLanguage = fromLanguageStr?.takeIf { it.isNotEmpty() }?.let { catalog.languageByCode(it) }
+    val toLanguage = toLanguageStr?.takeIf { it.isNotEmpty() }?.let { catalog.languageByCode(it) }
+
+    serviceScope.launch {
+      val langs = LanguageAvailabilityState.of(catalog).sourceLanguages()
+      val from = fromLanguage ?: detect(langs)
+      if (from == null) {
+        Log.d(tag, "Could not detect language")
+        val err =
+          TranslationError().apply {
+            type = ErrorType.COULD_NOT_DETECT_LANGUAGE
+            language = null
+            message = null
           }
+        callback.onTranslationError(err)
+        return@launch
+      }
+      if (!langs.contains(from)) {
+        Log.d(tag, "Detected language is unavailable")
+        val err =
+          TranslationError().apply {
+            type = ErrorType.DETECTED_BUT_UNAVAILABLE
+            language = from.displayName
+            message = null
+          }
+        callback.onTranslationError(err)
+        return@launch
+      }
+      val to = toLanguage ?: catalog.languageByCode(settingsManager.settings.value.defaultTargetLanguageCode)
+      if (to == null) {
+        val err =
+          TranslationError().apply {
+            type = ErrorType.UNEXPECTED
+            language = null
+            message = getString(R.string.aidl_target_unavailable)
+          }
+        callback.onTranslationError(err)
+        return@launch
+      }
+      when (val outcome = translate(from, to)) {
+        is Outcome.Translated -> {
+          callback.onTranslationResult(outcome.text)
+        }
+
+        is Outcome.Failed -> {
+          Log.d(tag, "Translation failed")
+          val err =
+            TranslationError().apply {
+              type = ErrorType.UNEXPECTED
+              language = null
+              message = outcome.message
+            }
+          callback.onTranslationError(err)
         }
       }
     }
+  }
 
   override fun onStartCommand(
     intent: Intent?,

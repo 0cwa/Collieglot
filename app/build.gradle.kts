@@ -45,7 +45,6 @@ android {
 
   sourceSets {
     getByName("main") {
-      aidl.srcDir("src/main/aidl")
       java.srcDir(layout.buildDirectory.dir("generated/source/uniffi/kotlin"))
     }
     getByName("androidTest") {
@@ -61,13 +60,14 @@ android {
     applicationId = if (collieglotProduction) "org.collieglot.translator" else "dev.davidv.translator"
     minSdk = 23
     targetSdk = 36
-    versionCode = if (collieglotProduction) 6 else 32
-    versionName = if (collieglotProduction) "0.3.2" else "0.8.7"
+    versionCode = if (collieglotProduction) 6 else 34
+    versionName = if (collieglotProduction) "0.3.2" else "0.9.0"
     manifestPlaceholders["collieglotAppLabel"] = if (collieglotProduction) "@string/collieglot_name" else "@string/hardened_app_name"
     buildConfigField("String", "TRANSLATION_CLIENT_PACKAGE", buildConfigString("im.collie.app.trailblazer"))
     buildConfigField("String", "TRANSLATION_CLIENT_SIGNER_SHA256", buildConfigString(translationClientSigner))
     buildConfigField("String", "TRAILBLAZER_RELEASE_SIGNER_SHA256", buildConfigString(trailBlazerReleaseSigner))
     buildConfigField("boolean", "COLLIEGLOT_PRODUCTION", collieglotProduction.toString())
+    buildConfigField("boolean", "HAS_ACCESSIBILITY_SERVICE", "true")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     if (hardenedProfile) testProguardFiles("proguard-hardened-instrumentation.pro")
@@ -83,6 +83,20 @@ android {
     }
     // Legacy builds share jniLibs with this profile; do not package a stale converter.
     packaging.jniLibs.excludes += "**/libmodel_converter.so"
+  } else {
+    flavorDimensions += "accessibility"
+    productFlavors {
+      create("full") {
+        dimension = "accessibility"
+        buildConfigField("boolean", "HAS_ACCESSIBILITY_SERVICE", "true")
+      }
+      // Play Protect refuses sideloaded installs of apps declaring an accessibility service, with no
+      // way to override, so GitHub also ships this build without it.
+      create("noAccessibility") {
+        dimension = "accessibility"
+        buildConfigField("boolean", "HAS_ACCESSIBILITY_SERVICE", "false")
+      }
+    }
   }
 
   splits {
@@ -103,14 +117,8 @@ android {
     release {
       isMinifyEnabled = true
       isShrinkResources = true
-      // when building in F-Droid CI, the `cargo` binary is not in path
-      // so there's a prebuild step to modify this file and replace "cargo"
-      // with the full path to cargo (/home/vagrant/.cargo/bin/..)
-      // however, modifying this file leaves the repo in a dirty state
-      // which means that the revision in `META-INF/version-control-info.textproto`
-      // does not match with the _actual_ commit.
-      // Disabling this until I figure out how to put `cargo` in PATH
-      // in F-Droid CI
+      // The embedded VCS revision would make the APK depend on checkout state (a dirty tree or a
+      // build from a tarball yields a different file), which breaks reproducing F-Droid's build.
       vcsInfo {
         include = false
       }
@@ -139,9 +147,6 @@ android {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
   }
-  kotlinOptions {
-    jvmTarget = "11"
-  }
   buildFeatures {
     aidl = true
     compose = true
@@ -165,14 +170,24 @@ android {
       checkOnly += "NewApi"
     }
   }
+}
 
-  applicationVariants.all {
-    outputs.all {
-      val output = this as com.android.build.gradle.internal.api.ApkVariantOutputImpl
-      val abi = output.getFilter(com.android.build.OutputFile.ABI)
-      if (abi != null) {
-        output.versionCodeOverride = defaultConfig.versionCode!! * 10 + (abiCodes[abi] ?: 0)
-      }
+kotlin {
+  compilerOptions {
+    jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
+    // Resource-type annotations like @StringRes on constructor properties must reach the field and
+    // getter too, so lint checks reads of the property and not only the constructor argument.
+    freeCompilerArgs.add("-Xannotation-default-target=param-property")
+  }
+}
+
+androidComponents {
+  onVariants { variant ->
+    variant.outputs.forEach { output ->
+      val abi =
+        output.filters.find { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }?.identifier
+          ?: return@forEach
+      output.versionCode.set(android.defaultConfig.versionCode!! * 10 + abiCodes.getValue(abi))
     }
   }
 }
@@ -225,29 +240,12 @@ androidComponents {
 val bindingsRootDir = file("src/main/bindings")
 val bindingsBindgenRootDir = file("bindings-bindgen")
 val jniLibsRootDir = file("src/main/jniLibs")
-val androidSdkRoot =
-  System.getenv("ANDROID_SDK_ROOT")
-    ?: System.getenv("ANDROID_HOME")
-    ?: throw GradleException("ANDROID_SDK_ROOT or ANDROID_HOME must be set")
-val ndk = "$androidSdkRoot/ndk/28.0.13004108"
+val ndk = android.ndkDirectory.absolutePath
 val bindingsAndroidApi = 23
 
 fun jniLibAbiDir(abi: String) = File(jniLibsRootDir, abi)
 
-fun cmakePathRemapFlags(): String =
-  listOf(
-    "-ffile-prefix-map=${rootProject.projectDir.absolutePath}=.",
-    "-fdebug-prefix-map=${rootProject.projectDir.absolutePath}=.",
-  ).joinToString(" ")
-
-fun cargoEncodedRustflags(abi: String? = null): String {
-  val base =
-    listOf(
-      "--remap-path-prefix=${rootProject.projectDir.absolutePath}=.",
-      "--remap-path-prefix=/home/vagrant/.cargo=/",
-      "--remap-path-prefix=/usr/local/cargo=/",
-    )
-  if (abi == null) return base.joinToString("\u001f")
+fun cargoEncodedRustflags(abi: String): String {
   val rtArch =
     when (abi) {
       "arm64-v8a" -> "aarch64-android"
@@ -257,19 +255,22 @@ fun cargoEncodedRustflags(abi: String? = null): String {
       else -> error("Unknown abi $abi")
     }
   val rtLib = "$ndk/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/19/lib/linux/libclang_rt.builtins-$rtArch.a"
-  return (
-    base +
-      listOf(
-        "-C",
-        "link-arg=-Wl,--threads=1",
-        "-C",
-        "link-arg=-Wl,--sort-section=name",
-        "-C",
-        "link-arg=-Wl,--sort-common",
-        "-C",
-        "link-arg=$rtLib",
-      )
-  ).joinToString("\u001f")
+  // rustc's armv7 Android target predates the NDK making NEON mandatory, so the C++ half of the
+  // library already needs it and only Rust has to be told.
+  val targetFeatures = if (abi == "armeabi-v7a") listOf("-C", "target-feature=+neon") else emptyList()
+  return listOf(
+    "--remap-path-prefix=${rootProject.projectDir.absolutePath}=.",
+    "--remap-path-prefix=/home/vagrant/.cargo=/",
+    "--remap-path-prefix=/usr/local/cargo=/",
+    "-C",
+    "link-arg=-Wl,--threads=1",
+    "-C",
+    "link-arg=-Wl,--sort-section=name",
+    "-C",
+    "link-arg=-Wl,--sort-common",
+    "-C",
+    "link-arg=$rtLib",
+  ).plus(targetFeatures).joinToString("\u001f")
 }
 
 val abiToTaskSuffix =
@@ -466,12 +467,6 @@ val abiToBindingsTask =
     }
   }
 
-tasks.register("buildBindingsAll") {
-  group = "build"
-  description = "Build Rust bindings library for all architectures"
-  dependsOn(abiToBindingsTask.values.toList())
-}
-
 // Separate cdylib for the on-device ONNX->MNN migration converter. It links the
 // MNN converter (full protobuf), which cannot share a binary with slimt's
 // sentencepiece (protobuf-lite), so it must NOT be part of libbindings.so.
@@ -543,12 +538,6 @@ val abiToConverterTask =
     }
   }
 
-tasks.register("buildModelConverterAll") {
-  group = "build"
-  description = "Build the ONNX->MNN converter library for all architectures"
-  dependsOn(abiToConverterTask.values.toList())
-}
-
 val targetAbi = project.findProperty("targetAbi")?.toString()
 val selectedAbis =
   if (targetAbi != null) {
@@ -608,6 +597,9 @@ val generateUniffiBindings =
       generatedBindingsDir.get().asFile.absolutePath,
       "--no-format",
       "--metadata-no-deps",
+      // Without the dependencies' metadata only our own crate would pick this up.
+      "--config",
+      bindingsRootDir.resolve("uniffi.toml").absolutePath,
     )
   }
 
@@ -634,23 +626,17 @@ dependencies {
   implementation(libs.material)
   implementation(libs.androidx.navigation.compose)
   implementation(libs.androidx.exifinterface)
-  if (hardenedProfile) {
-    androidTestImplementation(libs.androidx.uiautomator)
-  } else {
-    implementation(libs.androidx.uiautomator)
-  }
   testImplementation(libs.junit)
   androidTestImplementation(libs.androidx.junit)
   androidTestImplementation(libs.androidx.espresso.core)
+  androidTestImplementation(libs.androidx.uiautomator)
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.ui.test.junit4)
   debugImplementation(libs.androidx.ui.tooling)
   debugImplementation(libs.androidx.ui.test.manifest)
   implementation(libs.kotlinx.coroutines.android)
-  implementation(libs.kotlinx.coroutines.core)
   implementation(libs.androidx.datastore.preferences)
   implementation(libs.kotlinx.serialization.json)
-  implementation(libs.kotlinx.serialization.json.v162)
   implementation("com.github.yalantis:ucrop:2.2.11")
   implementation("net.java.dev.jna:jna:5.14.0@aar")
   implementation(libs.androidx.camera.core)
@@ -662,7 +648,6 @@ dependencies {
 
 ktlint {
   android.set(true)
-  ignoreFailures.set(false)
   reporters {
     reporter(org.jlleitschuh.gradle.ktlint.reporter.ReporterType.PLAIN)
     reporter(org.jlleitschuh.gradle.ktlint.reporter.ReporterType.CHECKSTYLE)
@@ -673,10 +658,8 @@ ktlint {
 }
 
 detekt {
-  toolVersion = "1.23.4"
   config.setFrom(file("$projectDir/detekt-config.yml"))
   buildUponDefaultConfig = true
-  allRules = false
 }
 
 tasks.register<io.gitlab.arturbosch.detekt.Detekt>("detektHardcodedStrings") {
@@ -693,16 +676,4 @@ tasks.register<io.gitlab.arturbosch.detekt.Detekt>("detektHardcodedStrings") {
     sarif.required.set(false)
     md.required.set(false)
   }
-}
-
-tasks.register("lintAll") {
-  dependsOn("ktlintCheck", "detekt", "detektHardcodedStrings")
-  description = "Run all lint checks (ktlint and detekt)"
-  group = "verification"
-}
-
-tasks.register("formatAll") {
-  dependsOn("ktlintFormat")
-  description = "Format all code using ktlint"
-  group = "formatting"
 }

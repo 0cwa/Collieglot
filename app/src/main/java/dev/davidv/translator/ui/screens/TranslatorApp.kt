@@ -64,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -85,6 +86,7 @@ import dev.davidv.translator.ReadonlyPopupSize
 import dev.davidv.translator.SupportKind
 import dev.davidv.translator.encodeVoiceOverride
 import dev.davidv.translator.parseVoiceOverride
+import dev.davidv.translator.spokenLanguage
 import dev.davidv.translator.ui.DocumentTranslationUiState
 import dev.davidv.translator.ui.MainInput
 import dev.davidv.translator.ui.SpeechTarget
@@ -95,6 +97,8 @@ import dev.davidv.translator.ui.components.DetectedLanguageSection
 import dev.davidv.translator.ui.components.DocumentConfigureSheet
 import dev.davidv.translator.ui.components.LanguageEvent
 import dev.davidv.translator.ui.components.PopupWithAttachment
+import dev.davidv.translator.ui.components.VoiceInput
+import dev.davidv.translator.ui.inputLanguage
 import dev.davidv.translator.ui.theme.TranslatorTheme
 import dev.davidv.translator.ui.theme.resolveDarkTheme
 import kotlinx.coroutines.Dispatchers
@@ -508,16 +512,21 @@ fun TranslatorApp(
 
     val isReadonlyPopup = currentLaunchMode == LaunchMode.ReadonlyModal
 
+    // Popup sizes are fractions of the screen's long side so a popup keeps its portrait height
+    // in landscape, where a fraction of the short side is too small to fit both cards (#378).
+    val configuration = LocalConfiguration.current
+    val longSideOverHeight =
+      maxOf(configuration.screenWidthDp, configuration.screenHeightDp).toFloat() / configuration.screenHeightDp
     val heightFactor by animateFloatAsState(
       targetValue =
         when {
           currentLaunchMode == LaunchMode.Normal -> 1f
           isReadonlyPopup ->
             when (val size = settings.readonlyPopupSize) {
-              is ReadonlyPopupSize.Fraction -> size.heightFactor
+              is ReadonlyPopupSize.Fraction -> (size.heightFactor * longSideOverHeight).coerceAtMost(1f)
               ReadonlyPopupSize.Expanded -> 1f
             }
-          else -> 0.6f
+          else -> (0.6f * longSideOverHeight).coerceAtMost(1f)
         },
       animationSpec = tween(300),
       label = "heightFactor",
@@ -669,13 +678,14 @@ fun TranslatorApp(
                   is MainSelection.Ready -> {
                     val currentFrom = mainSelection.source
                     val currentTo = mainSelection.target
-                    val availableSourceTtsVoices = ttsVoicesByLanguage[currentFrom.code].orEmpty()
+                    val currentInputLanguage = inputLanguage(mainSelection, isAutoSource, currentDetectedLanguage)
+                    val availableSourceTtsVoices = ttsVoicesByLanguage[currentInputLanguage.code].orEmpty()
                     val selectedSourceTtsVoiceName =
-                      parseVoiceOverride(settings.ttsVoiceOverrides[currentFrom.code])
+                      parseVoiceOverride(settings.ttsVoiceOverrides[currentInputLanguage.code])
                         ?.voiceName
                         ?.takeIf { voiceName -> packsContainVoice(availableSourceTtsVoices, voiceName) }
                         ?: defaultVoiceNameForLanguage(availableSourceTtsVoices)
-                    val sourceTtsPlaybackSpeed = ttsPlaybackSpeedFor(settings, currentFrom, selectedSourceTtsVoiceName)
+                    val sourceTtsPlaybackSpeed = ttsPlaybackSpeedFor(settings, currentInputLanguage, selectedSourceTtsVoiceName)
                     val availableTtsVoices = ttsVoicesByLanguage[currentTo.code].orEmpty()
                     val selectedTtsVoiceName =
                       parseVoiceOverride(settings.ttsVoiceOverrides[currentTo.code])
@@ -684,6 +694,7 @@ fun TranslatorApp(
                         ?: defaultVoiceNameForLanguage(availableTtsVoices)
                     val targetTtsPlaybackSpeed = ttsPlaybackSpeedFor(settings, currentTo, selectedTtsVoiceName)
                     val image = input as? MainInput.Image
+                    val dictationState by viewModel.dictation.state.collectAsState()
                     MainScreen(
                       onSettings = { navController.navigate("settings") },
                       onLiveCamera = { navController.navigate("live_camera") },
@@ -692,6 +703,7 @@ fun TranslatorApp(
                       inputTransliteration = inputTransliterated,
                       output = output,
                       from = currentFrom,
+                      inputLanguage = currentInputLanguage,
                       to = currentTo,
                       targetTabs = mainSelection.targets.tabs,
                       detectedLanguage = currentDetectedLanguage,
@@ -745,7 +757,7 @@ fun TranslatorApp(
                             current.copy(
                               ttsPlaybackSpeedOverrides =
                                 current.ttsPlaybackSpeedOverrides +
-                                  (ttsPlaybackSpeedOverrideKey(currentFrom, voiceName) to quantizedSpeed),
+                                  (ttsPlaybackSpeedOverrideKey(currentInputLanguage, voiceName) to quantizedSpeed),
                             )
                           } else {
                             current.copy(ttsPlaybackSpeed = quantizedSpeed)
@@ -757,7 +769,7 @@ fun TranslatorApp(
                           current.copy(
                             ttsVoiceOverrides =
                               current.ttsVoiceOverrides +
-                                (currentFrom.code to encodeVoiceOverride(packId, voiceName)),
+                                (currentInputLanguage.code to encodeVoiceOverride(packId, voiceName)),
                           )
                         }
                       },
@@ -770,8 +782,23 @@ fun TranslatorApp(
                           )
                         }
                       },
-                      onSpeakInput = { text, language -> viewModel.speech.speak(text, language, SpeechTarget.INPUT) },
-                      onSpeakOutput = { text, language -> viewModel.speech.speak(text, language, SpeechTarget.OUTPUT) },
+                      onSpeakInput = { text, language -> viewModel.speak(text, language, SpeechTarget.INPUT) },
+                      onSpeakOutput = { text, language -> viewModel.speak(text, language, SpeechTarget.OUTPUT) },
+                      voiceInput =
+                        VoiceInput(
+                          spoken =
+                            spokenLanguage(
+                              source = currentFrom,
+                              isAutoSource = isAutoSource,
+                              canListenTo =
+                                languageState.sourceLanguages().filter {
+                                  languageState.availabilityFor(it)?.asrFiles == true
+                                },
+                            ),
+                          state = dictationState,
+                          onStart = viewModel::startDictation,
+                          onFinish = viewModel.dictation::finish,
+                        ),
                       launchMode = currentLaunchMode,
                       pendingSharedImage = viewModel.pendingSharedImage,
                       isAutoSource = isAutoSource,

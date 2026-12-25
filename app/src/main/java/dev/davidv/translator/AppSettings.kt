@@ -48,7 +48,7 @@ enum class ThemeMode(
 
 data class AppSettings(
   val defaultTargetLanguageCode: String = "en",
-  val defaultSourceLanguageCode: String? = null,
+  val defaultSource: StoredSource = StoredSource.Auto,
   val catalogIndexUrl: String = Constants.DEFAULT_CATALOG_INDEX_URL,
   val backgroundMode: BackgroundMode = BackgroundMode.AUTO_DETECT,
   val minConfidence: Int = 75,
@@ -69,6 +69,7 @@ data class AppSettings(
   val ttsPlaybackSpeedOverrides: Map<String, Float> = emptyMap(),
   val ttsVoiceOverrides: Map<String, String> = emptyMap(),
   val ttsReadUrlsAndHashtags: Boolean = false,
+  val inferenceThreads: InferenceThreads = InferenceThreads.Auto,
   val tapToTranslateEnabled: Boolean = false,
   val clearWebTranslatorDataOnClose: Boolean = true,
   val translatePdfImages: Boolean = true,
@@ -84,3 +85,27 @@ data class AppSettings(
   val pureBlackDark: Boolean = false,
   val useDynamicColor: Boolean = false,
 )
+
+sealed interface StoredSource {
+  data object Auto : StoredSource
+
+  data class Fixed(
+    val code: String,
+  ) : StoredSource
+
+  val encoded: String
+    get() =
+      when (this) {
+        Auto -> AUTO
+        is Fixed -> code
+      }
+
+  val fixedCode: String?
+    get() = (this as? Fixed)?.code
+
+  companion object {
+    private const val AUTO = "auto"
+
+    fun parse(encoded: String): StoredSource = if (encoded == AUTO) Auto else Fixed(encoded)
+  }
+}

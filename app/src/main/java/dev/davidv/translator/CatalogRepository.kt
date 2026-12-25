@@ -120,6 +120,14 @@ class CatalogRepository private constructor(
 
   fun refresh() = publishAfter { handle.refresh() }
 
+  fun setInferenceThreads(threads: InferenceThreads) =
+    handle.setInferenceThreads(
+      when (threads) {
+        InferenceThreads.Auto -> null
+        is InferenceThreads.Fixed -> threads.threads.toUInt()
+      },
+    )
+
   fun applyDeletePlan(plan: DeletePlan) {
     publishAfter { handle.applyDeletePlan(plan) }
     verifiedHook?.onCatalogFilesDeleted(plan.filePaths)

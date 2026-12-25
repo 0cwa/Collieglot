@@ -73,7 +73,6 @@ data class Dimens(
   val setupHorizontalPadding: Dp,
   val assetListHorizontalPadding: Dp,
   val assetRowIndent: Dp,
-  val assetStatusClusterWidth: Dp,
   val assetStatusIndicatorSpacing: Dp,
   val assetRowButtonSize: Dp,
 )
@@ -100,7 +99,6 @@ private val RegularDimens =
     setupHorizontalPadding = 16.dp,
     assetListHorizontalPadding = 16.dp,
     assetRowIndent = 24.dp,
-    assetStatusClusterWidth = 64.dp,
     assetStatusIndicatorSpacing = 8.dp,
     assetRowButtonSize = 48.dp,
   )
@@ -126,7 +124,6 @@ private val CompactDimens =
     setupHorizontalPadding = 0.dp,
     assetListHorizontalPadding = 4.dp,
     assetRowIndent = 8.dp,
-    assetStatusClusterWidth = 56.dp,
     assetStatusIndicatorSpacing = 2.dp,
     assetRowButtonSize = 28.dp,
   )
