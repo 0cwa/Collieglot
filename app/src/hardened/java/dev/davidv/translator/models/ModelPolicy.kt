@@ -15,7 +15,11 @@ import java.net.URI
 import java.util.Locale
 
 // Each object is decoded directly, rather than through JsonObject, which drops duplicate keys.
-private class ObjectReader(name: String, private val fields: List<Pair<String, KSerializer<*>>>) : KSerializer<Map<String, Any>> {
+private class ObjectReader(
+  name: String,
+  private val fields: List<Pair<String, KSerializer<*>>>,
+  private val optionalFields: Set<String> = emptySet(),
+) : KSerializer<Map<String, Any>> {
   override val descriptor: SerialDescriptor =
     buildClassSerialDescriptor(name) {
       fields.forEach { (name, serializer) -> element(name, serializer.descriptor) }
@@ -37,7 +41,9 @@ private class ObjectReader(name: String, private val fields: List<Pair<String, K
         if (result.containsKey(name)) throw SerializationException("duplicate field: $name")
         result[name] = decodeSerializableElement(descriptor, index, serializer) ?: throw SerializationException("null field")
       }
-      if (result.size != fields.size) throw SerializationException("missing field")
+      val requiredCount = fields.count { (name, _) -> name !in optionalFields }
+      val presentRequired = fields.count { (name, _) -> name !in optionalFields && result.containsKey(name) }
+      if (presentRequired != requiredCount) throw SerializationException("missing field")
       result
     }
 }
@@ -47,13 +53,27 @@ private val primitive = JsonPrimitive.serializer()
 private fun obj(
   name: String,
   vararg fields: Pair<String, KSerializer<*>>,
-) = ObjectReader(name, fields.toList())
+  optional: Set<String> = emptySet(),
+) = ObjectReader(name, fields.toList(), optional)
 
 private val blobReader = obj("Blob", "sha256" to primitive, "length" to primitive)
 private val assetReader =
   obj(
     "Asset", "id" to primitive, "role" to primitive, "encoding" to primitive,
     "url" to primitive, "wire" to blobReader, "installed" to blobReader, "license" to primitive, "provenance" to primitive,
+  )
+private val speechAssetReader =
+  obj(
+    "SpeechAsset",
+    "id" to primitive,
+    "role" to primitive,
+    "installPath" to primitive,
+    "encoding" to primitive,
+    "url" to primitive,
+    "wire" to blobReader,
+    "installed" to blobReader,
+    "license" to primitive,
+    "provenance" to primitive,
   )
 private val packReader =
   obj(
@@ -64,7 +84,14 @@ private val packReader =
     "engine" to primitive,
     "assets" to ListSerializer(assetReader),
   )
-private val policyReader = obj("Policy", "version" to primitive, "packs" to ListSerializer(packReader))
+private val policyReader =
+  obj(
+    "Policy",
+    "version" to primitive,
+    "packs" to ListSerializer(packReader),
+    "speech" to ListSerializer(speechAssetReader),
+    optional = setOf("speech"),
+  )
 
 internal data class ModelCommitment(val sha256: String, val length: Long)
 
@@ -77,12 +104,33 @@ internal data class ModelAsset(
   val installed: ModelCommitment,
 )
 
+internal data class SpeechAsset(
+  val id: String,
+  val role: String,
+  val installPath: String,
+  val encoding: String,
+  val url: String,
+  val wire: ModelCommitment,
+  val installed: ModelCommitment,
+)
+
 internal data class ModelPack(val id: String, val source: String, val target: String, val engine: String, val assets: List<ModelAsset>)
 
-internal class ModelPolicy private constructor(private val packs: Map<String, ModelPack>) {
+internal class ModelPolicy private constructor(
+  private val packs: Map<String, ModelPack>,
+  private val speechById: Map<String, SpeechAsset> = emptyMap(),
+) {
+  private val speechByPath: Map<String, SpeechAsset> = speechById.values.associateBy { it.installPath }
+
   fun resolve(id: String): ModelPack = packs[id] ?: throw IllegalArgumentException("unapproved pack")
 
   fun approvedPacks(): List<ModelPack> = packs.values.toList()
+
+  fun approvedSpeech(): List<SpeechAsset> = speechById.values.toList()
+
+  fun resolveSpeech(id: String): SpeechAsset? = speechById[id]
+
+  fun resolveSpeechByPath(installPath: String): SpeechAsset? = speechByPath[installPath]
 
   companion object {
     // Caller must supply only the APK-bundled asset; never use downloaded policy data.
@@ -148,7 +196,44 @@ internal class ModelPolicy private constructor(private val packs: Map<String, Mo
           )
           ModelPack(id, source, target, pack.string("engine"), assets)
         }
-      return ModelPolicy(packs.associateBy { it.id })
+      val speechIds = mutableSetOf<String>()
+      val speechPaths = mutableSetOf<String>()
+      val speechAssets =
+        if (root.containsKey("speech")) {
+          root.objects("speech").map { asset ->
+            val speechId = asset.id("id")
+            val role = asset.string("role")
+            val installPath = asset.string("installPath")
+            require(speechIds.add(speechId) && speechPaths.add(installPath))
+            require(role in setOf("model", "vad", "languageIdentifier"))
+            val encoding = asset.string("encoding")
+            require(encoding == "gzip")
+            val wire = asset.objectValue("wire").commitment()
+            val installed = asset.objectValue("installed").commitment()
+            require(wire.length >= 20)
+            for (blob in listOf(wire, installed)) {
+              val previous = digestLengths[blob.sha256]
+              require(previous == null || previous == blob.length)
+              digestLengths[blob.sha256] = blob.length
+            }
+            val previousOutput = decoded[wire to encoding]
+            require(previousOutput == null || previousOutput == installed)
+            decoded[wire to encoding] = installed
+            val url = asset.string("url")
+            val uri = URI(url)
+            require(uri.toASCIIString() == url && approvedSpeechOrigin(uri, role, installPath))
+            val expectedLicense = if (role == "vad") "MIT" else "GPL-3.0-or-later"
+            require(asset.string("license") == expectedLicense && asset.string("provenance") == SPEECH_PROVENANCE)
+            val commitment = Triple(wire, encoding, installed)
+            val prior = urls[url]
+            require(prior == null || prior == commitment)
+            urls[url] = commitment
+            SpeechAsset(speechId, role, installPath, encoding, url, wire, installed)
+          }
+        } else {
+          emptyList()
+        }
+      return ModelPolicy(packs.associateBy { it.id }, speechAssets.associateBy { it.id })
     }
   }
 }
@@ -194,6 +279,9 @@ internal fun canonicalModelLanguage(tag: String): Boolean =
 
 private val modelObjectPath = Regex("/[A-Za-z0-9._/-]+")
 private val mirrorModelPath = Regex("/translation/1/models/[a-z_]+-[a-z_]+/[A-Za-z0-9._/-]+\\.gz")
+private val speechModelInstallPath = Regex("bin/asr/tinyasr/[a-z0-9-]+\\.tzf")
+private val speechModelUrlPath = Regex("/asr/1/tinyasr/[a-z0-9-]+\\.tzf\\.gz")
+private const val SPEECH_PROVENANCE = "dkaraush-tinyasr-39021c5"
 private val mirrorProvenance =
   setOf(
     "offline-translator-gcs-models",
@@ -213,4 +301,38 @@ internal fun approvedModelOrigin(uri: URI): Boolean {
     "offline-translator.davidv.dev" -> uri.rawQuery == null && mirrorModelPath.matches(path)
     else -> false
   }
+}
+
+internal fun approvedSpeechOrigin(
+  uri: URI,
+  role: String,
+  installPath: String,
+): Boolean {
+  val path = uri.rawPath ?: return false
+  if (uri.scheme != "https" || uri.rawAuthority != "offline-translator.davidv.dev" ||
+    uri.rawQuery != null || uri.rawFragment != null ||
+    path.substring(1).split('/').any { it.isEmpty() || it == "." || it == ".." }
+  ) {
+    return false
+  }
+  return when (role) {
+    "model" ->
+      speechModelInstallPath.matches(installPath) &&
+        speechModelUrlPath.matches(path) &&
+        installPath.substringAfterLast('/') + ".gz" == path.substringAfterLast('/')
+    "vad" -> installPath == "bin/asr/silero_vad.onnx" && path == "/support/1/silero_vad.onnx.gz"
+    "languageIdentifier" -> installPath == "bin/asr/tinylid.bin" && path == "/support/1/tinylid.bin.gz"
+    else -> false
+  }
+}
+
+internal fun approvedSpeechUrl(uri: URI): Boolean {
+  val path = uri.rawPath ?: return false
+  if (uri.scheme != "https" || uri.rawAuthority != "offline-translator.davidv.dev" ||
+    uri.rawQuery != null || uri.rawFragment != null ||
+    path.substring(1).split('/').any { it.isEmpty() || it == "." || it == ".." }
+  ) {
+    return false
+  }
+  return speechModelUrlPath.matches(path) || path == "/support/1/silero_vad.onnx.gz" || path == "/support/1/tinylid.bin.gz"
 }

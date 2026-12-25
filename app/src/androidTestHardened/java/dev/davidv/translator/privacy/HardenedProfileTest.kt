@@ -101,14 +101,18 @@ class HardenedProfileTest {
     }
     assertFalse(pm.getActivityInfo(ComponentName(context, dev.davidv.translator.ui.ModelSetupActivity::class.java), 0).exported)
     assertFalse(pm.getActivityInfo(ComponentName(context, dev.davidv.translator.BubbleActivity::class.java), 0).exported)
-    assertFalse("Offline ASR must remain disabled in hardened builds", BuildConfig.HAS_OFFLINE_ASR)
+    assertTrue("Offline ASR must be enabled in hardened builds with pinned speech models", BuildConfig.HAS_OFFLINE_ASR)
 
     val permissions =
       pm.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty().toSet()
-    assertFalse("RECORD_AUDIO must remain stripped in hardened builds", android.Manifest.permission.RECORD_AUDIO in permissions)
-    val features =
-      pm.getPackageInfo(context.packageName, PackageManager.GET_CONFIGURATIONS).reqFeatures.orEmpty().mapNotNull { it.name }.toSet()
-    assertFalse("android.hardware.microphone must remain stripped in hardened builds", "android.hardware.microphone" in features)
+    assertTrue("RECORD_AUDIO must be declared for verified on-device speech recognition", android.Manifest.permission.RECORD_AUDIO in permissions)
+    val micFeatures =
+      pm.getPackageInfo(context.packageName, PackageManager.GET_CONFIGURATIONS).reqFeatures.orEmpty()
+        .filter { it.name == "android.hardware.microphone" }
+    assertTrue(
+      "android.hardware.microphone must remain optional",
+      micFeatures.all { (it.flags and android.content.pm.FeatureInfo.FLAG_REQUIRED) == 0 },
+    )
 
     val a11yComponent = ComponentName(context.packageName, "dev.davidv.translator.accessibilityOverlay.TranslatorAccessibilityService")
     val a11yInfo = pm.getServiceInfo(a11yComponent, PackageManager.MATCH_DISABLED_COMPONENTS)

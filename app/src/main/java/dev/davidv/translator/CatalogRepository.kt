@@ -57,7 +57,7 @@ class CatalogRepository private constructor(
       filePathManager: FilePathManager,
       verifiedHook: VerifiedTranslationHook? = null,
     ): CatalogRepository {
-      val index = readIndex(context, filePathManager)
+      val index = readIndex(context, filePathManager, verifiedHook)
       val handle = CatalogHandle.open(index.bundledJson, index.diskJson, index.baseDir)
       val specs = parseTranslationSpecs(index.bundledJson, index.diskJson, File(index.baseDir))
       return CatalogRepository(context, filePathManager, handle, specs, verifiedHook)
@@ -78,6 +78,7 @@ class CatalogRepository private constructor(
     private fun readIndex(
       context: Context,
       filePathManager: FilePathManager,
+      verifiedHook: VerifiedTranslationHook?,
     ): CatalogIndex {
       val baseDir = filePathManager.currentBaseDir()
       // Older catalog formats served under earlier filenames stay served for old
@@ -92,12 +93,19 @@ class CatalogRepository private constructor(
       // 92 MB core blob is no longer in any pack, so reclaim it directly here.
       File(baseDir, "bin/kokoro/kokoro-v1.0.int8.onnx").delete()
       val bundledJson = context.assets.open(BUNDLED_INDEX_ASSET).bufferedReader().use { it.readText() }
-      val diskJson =
+      val rawDiskJson =
         try {
           filePathManager.getCatalogFile().takeIf(File::exists)?.readText()
         } catch (e: Exception) {
           Log.w("CatalogRepository", "Error reading cached catalog index", e)
           null
+        }
+      val diskJson =
+        if (rawDiskJson != null && verifiedHook != null && !verifiedHook.isDiskCatalogSpeechApproved(rawDiskJson)) {
+          Log.w("CatalogRepository", "Ignoring cached catalog index with unapproved speech pack entries")
+          null
+        } else {
+          rawDiskJson
         }
       return CatalogIndex(bundledJson, diskJson, baseDir.absolutePath)
     }
@@ -108,7 +116,7 @@ class CatalogRepository private constructor(
   internal fun currentBaseDir(): File = File(catalog.value.baseDir)
 
   fun reloadIndex() {
-    val index = readIndex(context, filePathManager)
+    val index = readIndex(context, filePathManager, verifiedHook)
     val specs = parseTranslationSpecs(index.bundledJson, index.diskJson, File(index.baseDir))
     synchronized(lock) {
       handle.replaceCatalog(index.bundledJson, index.diskJson, index.baseDir)

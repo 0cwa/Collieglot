@@ -304,6 +304,13 @@ class LanguageCatalog private constructor(
     if (!BuildConfig.HAS_OFFLINE_ASR) {
       throw CatalogException.Other(reason = "Offline speech recognition is disabled in this build")
     }
+    verifiedHook?.let { hook ->
+      try {
+        hook.verifySpeechBeforeLoad(File(baseDir), requireLanguageId = spoken is SpokenLanguage.Detect)
+      } catch (e: java.io.IOException) {
+        throw CatalogException.Other(reason = e.message ?: "Speech model verification failed")
+      }
+    }
     return when (spoken) {
       is SpokenLanguage.Known -> handle.startTranscription(spoken.language.code, listener)
       is SpokenLanguage.Detect ->

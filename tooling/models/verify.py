@@ -11,7 +11,11 @@ HASH = re.compile(r'[0-9a-f]{64}\Z')
 LANGUAGE = re.compile(r'[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?(-([a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*')
 SHARED_ROLES = {'model', 'shortlist', 'vocabulary'}
 SPLIT_ROLES = {'model', 'shortlist', 'source-vocabulary', 'target-vocabulary'}
+SPEECH_ROLES = {'model', 'vad', 'languageIdentifier'}
 ENGINE = 'slimt-intgemm-alpha-v1'
+SPEECH_PROVENANCE = 'dkaraush-tinyasr-39021c5'
+SPEECH_MODEL_INSTALL_PATH = re.compile(r'bin/asr/tinyasr/[a-z0-9-]+\.tzf\Z')
+SPEECH_MODEL_URL_PATH = re.compile(r'/asr/1/tinyasr/[a-z0-9-]+\.tzf\.gz\Z')
 MIRROR_PROVENANCE = (
     'offline-translator-gcs-models',
     'offline-translator-upstream-previous',
@@ -50,8 +54,60 @@ def blob(value):
         fail('invalid length')
 
 
+def validate_speech(speech, urls):
+    if not isinstance(speech, list):
+        fail('unsupported speech policy')
+    speech_ids, install_paths = set(), set()
+    for entry in speech:
+        fields(entry, ('id', 'role', 'installPath', 'encoding', 'url', 'wire', 'installed', 'license', 'provenance'))
+        identifier(entry['id'])
+        if entry['id'] in speech_ids:
+            fail('duplicate speech asset')
+        speech_ids.add(entry['id'])
+        role = entry['role']
+        if not isinstance(role, str) or role not in SPEECH_ROLES:
+            fail('unsupported speech role')
+        install_path = entry['installPath']
+        if not isinstance(install_path, str) or install_path in install_paths:
+            fail('duplicate or invalid speech installPath')
+        install_paths.add(install_path)
+        if entry['encoding'] != 'gzip':
+            fail('unsupported speech encoding')
+        blob(entry['wire']); blob(entry['installed'])
+        if entry['wire']['length'] < 20:
+            fail('invalid gzip length')
+        url = entry['url']
+        if not isinstance(url, str) or any(ord(c) < 33 or ord(c) > 126 for c in url):
+            fail('invalid URL')
+        parsed = urlsplit(url)
+        if (url != parsed.geturl() or parsed.scheme != 'https' or parsed.netloc != 'offline-translator.davidv.dev' or
+            parsed.query or parsed.fragment or any(part in ('', '.', '..') for part in parsed.path.split('/')[1:])):
+            fail('unapproved speech origin')
+        if role == 'model':
+            if not SPEECH_MODEL_INSTALL_PATH.fullmatch(install_path) or not SPEECH_MODEL_URL_PATH.fullmatch(parsed.path):
+                fail('unapproved speech model path')
+            if install_path.rsplit('/', 1)[-1] + '.gz' != parsed.path.rsplit('/', 1)[-1]:
+                fail('mismatched speech model filename')
+            expected_license = 'GPL-3.0-or-later'
+        elif role == 'vad':
+            if install_path != 'bin/asr/silero_vad.onnx' or parsed.path != '/support/1/silero_vad.onnx.gz':
+                fail('unapproved speech vad path')
+            expected_license = 'MIT'
+        else:
+            if install_path != 'bin/asr/tinylid.bin' or parsed.path != '/support/1/tinylid.bin.gz':
+                fail('unapproved speech languageIdentifier path')
+            expected_license = 'GPL-3.0-or-later'
+        if entry['license'] != expected_license or entry['provenance'] != SPEECH_PROVENANCE:
+            fail('unknown speech license or provenance')
+        commitment = (entry['wire'], entry['encoding'], entry['installed'])
+        if url in urls and urls[url] != commitment:
+            fail('conflicting URL commitments')
+        urls[url] = commitment
+
+
 def validate(policy):
-    fields(policy, ('version', 'packs'))
+    if not isinstance(policy, dict) or not {'version', 'packs'} <= set(policy) <= {'version', 'packs', 'speech'}:
+        fail('missing or unknown fields')
     if type(policy['version']) is not int or policy['version'] != 1 or not isinstance(policy['packs'], list):
         fail('unsupported policy')
     pack_ids, asset_ids, directions = set(), set(), set()
@@ -112,6 +168,8 @@ def validate(policy):
             urls[url] = commitment
         if roles not in (SHARED_ROLES, SPLIT_ROLES):
             fail('incomplete pack')
+    if 'speech' in policy:
+        validate_speech(policy['speech'], urls)
     return policy
 
 

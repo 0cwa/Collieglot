@@ -92,18 +92,28 @@ class DictationController(
           scope.launch(Dispatchers.Main) { if (current === run) handle(run, event) }
         }
       }
-    val transcription =
-      try {
-        catalog.value.startTranscription(spoken, listener)
-      } catch (e: CatalogException) {
-        Log.e(TAG, "Dictation in $spoken could not start", e)
-        toast(R.string.dictation_failed)
-        return
-      }
     current = run
     _state.value = DictationState.Listening
     // Not the scope: its cancellation would skip the loop's cleanup and leak the microphone.
-    Thread({ transcription.use { listen(run, it) } }, "dictation-mic").start()
+    // Starting on the worker thread also keeps cold-cache speech model verification off Main.
+    Thread({
+      val transcription =
+        try {
+          catalog.value.startTranscription(spoken, listener)
+        } catch (e: CatalogException) {
+          Log.e(TAG, "Dictation in $spoken could not start", e)
+          toast(R.string.dictation_failed)
+          scope.launch(Dispatchers.Main) { if (current === run) settle() }
+          return@Thread
+        }
+      transcription.use {
+        when (run.end) {
+          End.Cancel -> it.cancel()
+          End.Finish -> it.finish()
+          null -> listen(run, it)
+        }
+      }
+    }, "dictation-mic").start()
   }
 
   fun finish() {

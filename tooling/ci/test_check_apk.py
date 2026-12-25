@@ -100,25 +100,50 @@ class CheckApkManifestTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "BubbleActivity"):
             check_apk.check_manifest(manifest)
 
-    def test_record_audio_permission_rejected(self):
+    def test_record_audio_permission_allowed(self):
         manifest = make_valid_manifest()
         ElementTree.SubElement(
             manifest,
             "uses-permission",
             {ANDROID + "name": "android.permission.RECORD_AUDIO"},
         )
-        with self.assertRaisesRegex(SystemExit, "RECORD_AUDIO"):
-            check_apk.check_manifest(manifest)
+        check_apk.check_manifest(manifest)
 
-    def test_microphone_feature_rejected(self):
+    def test_optional_microphone_feature_allowed(self):
         manifest = make_valid_manifest()
         ElementTree.SubElement(
             manifest,
             "uses-feature",
             {ANDROID + "name": "android.hardware.microphone", ANDROID + "required": "false"},
         )
-        with self.assertRaisesRegex(SystemExit, "android.hardware.microphone"):
-            check_apk.check_manifest(manifest)
+        check_apk.check_manifest(manifest)
+
+    def test_required_microphone_feature_rejected(self):
+        for attrs in (
+            {ANDROID + "name": "android.hardware.microphone", ANDROID + "required": "true"},
+            {ANDROID + "name": "android.hardware.microphone"},
+        ):
+            with self.subTest(attrs=attrs):
+                manifest = make_valid_manifest()
+                ElementTree.SubElement(manifest, "uses-feature", attrs)
+                with self.assertRaisesRegex(SystemExit, "android.hardware.microphone"):
+                    check_apk.check_manifest(manifest)
+
+    def test_speech_policy_coverage(self):
+        import json
+
+        policy = json.loads((ROOT / "app/src/hardened/assets/model-policy.json").read_text())
+        catalog = json.loads((ROOT / "app/src/main/assets/index_v7.json").read_text())
+        check_apk.check_speech_policy(policy, catalog)
+
+        missing_speech = dict(policy)
+        missing_speech.pop("speech")
+        with self.assertRaisesRegex(SystemExit, "missing pinned speech"):
+            check_apk.check_speech_policy(missing_speech, catalog)
+
+        truncated = dict(policy, speech=policy["speech"][:-1])
+        with self.assertRaisesRegex(SystemExit, "speech entries"):
+            check_apk.check_speech_policy(truncated, catalog)
 
     def test_unlisted_exported_components_rejected(self):
         for tag in ("activity", "activity-alias", "service", "receiver", "provider"):
