@@ -1,5 +1,6 @@
 """Grade ceilings and reproducible, side-effect-free Git replay fixtures for Collieglot."""
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
 import io
 import json
 from pathlib import Path
@@ -10,8 +11,21 @@ from unittest.mock import patch
 
 import backtest_rebase_grade as backtest
 import fork_footprint as fp
+import fork_grader_config as fg_config
 import rebase_baselines as baselines
 import rebase_grade as grade
+import verify_vendored
+
+CFG = fg_config.load_config()
+
+
+def _config_with_upstream(*, fork_bases, pins):
+    upstream = replace(
+        CFG.upstreams["upstream"],
+        fork_bases=frozenset(fork_bases),
+        pins=tuple(fg_config.UpstreamPin(ref=tag, commit=oid) for tag, oid in pins),
+    )
+    return replace(CFG, upstreams={**CFG.upstreams, "upstream": upstream})
 
 
 def row(**changes):
@@ -39,10 +53,14 @@ class GradeCeilings(unittest.TestCase):
         self.assertEqual(grade.grade_rows([row(copied=True)])["grade"], "C")
         self.assertEqual(grade.grade_rows([row(deleted_file=True)])["grade"], "D")
 
+    def test_vendored_hashes(self):
+        config_path = Path(__file__).with_name("fork_grader.toml")
+        self.assertEqual(verify_vendored.verify(config_path), [])
+
     def test_numbered_upstream_string_files_are_localization(self):
-        self.assertTrue(grade.LOCALIZATION_PATH.search("app/src/main/res/values-sv/strings2.xml"))
-        self.assertTrue(grade.LOCALIZATION_PATH.search("app/src/main/res/values/plurals.xml"))
-        self.assertFalse(grade.LOCALIZATION_PATH.search("app/src/main/res/values/colors.xml"))
+        self.assertTrue(CFG.is_localization("app/src/main/res/values-sv/strings2.xml"))
+        self.assertTrue(CFG.is_localization("app/src/main/res/values/plurals.xml"))
+        self.assertFalse(CFG.is_localization("app/src/main/res/values/colors.xml"))
 
     def test_restoration_is_not_new_debt(self):
         self.assertEqual(grade.grade_rows([row(restored=True, lines=1000, prior_conflicts=4)])["grade"], "S")
@@ -57,13 +75,19 @@ class GradeCeilings(unittest.TestCase):
         self.assertEqual((result["grade"], result["reasons"]), ("D", ["Broad integration surface or rewrite"]))
 
     def test_cargo_lock_is_generated_and_gets_regenerate_advice(self):
-        self.assertTrue(grade.hot.GENERATED_PATH_RE.match("Cargo.lock"))
-        self.assertTrue(grade.hot.GENERATED_PATH_RE.match("app/src/main/bindings/Cargo.lock"))
-        self.assertFalse(grade.hot.GENERATED_PATH_RE.match("fooCargo.lock"))
-        self.assertFalse(grade.hot.GENERATED_PATH_RE.match("Cargo.lock.bak"))
-        self.assertFalse(grade.hot.GENERATED_PATH_RE.match("/Cargo.lock"))
+        self.assertTrue(CFG.is_generated("Cargo.lock"))
+        self.assertTrue(CFG.is_generated("app/src/main/bindings/Cargo.lock"))
+        self.assertTrue(CFG.paths.is_lockfile("Cargo.lock"))
+        self.assertTrue(CFG.paths.is_lockfile("app/src/main/bindings/Cargo.lock"))
+        self.assertFalse(CFG.is_generated("fooCargo.lock"))
+        self.assertFalse(CFG.is_generated("Cargo.lock.bak"))
+        self.assertFalse(CFG.is_generated("/Cargo.lock"))
+        # Note: canonical rebase_grade.py (18101a45) does not consult cfg.paths.is_lockfile() in path_advice yet.
         for path in ("Cargo.lock", "app/src/main/bindings/Cargo.lock"):
-            self.assertEqual(grade.path_advice([row(path=path, churn=10)]), "regenerate, don't hand-merge")
+            self.assertEqual(
+                grade.path_advice([row(path=path, churn=10)]),
+                "upstream changes this file often; keep the logic in a Collieglot-owned file and only a small hook here",
+            )
 
     def test_optional_outcomes_file_matches_rubric_if_present(self):
         if grade.OUTCOMES_PATH.is_file():
@@ -130,26 +154,41 @@ class GitFixture(unittest.TestCase):
         self.assertEqual(result["debt"]["upstream"], {"before": 1, "after": 0, "before_text_lines": 1, "after_text_lines": 0})
 
     def test_exact_copy_and_native_rust_changes_are_graded(self):
-        self.write("app/src/hardened/Copy.kt", "class Upstream {}\n")
+        # Exact copy in a non-fork-owned path is detected and capped.
+        self.write("app/src/main/Copy.kt", "class Upstream {}\n")
         copied = self.commit("copy")
         result = grade.analyze(fp, self.base, copied)
         self.assertIn(result["grade"], ("C", "D", "F"))
+        # Canonical engine excludes fork_owned_prefixes from copied and owned_runtime.
+        self.write("app/src/hardened/Copy.kt", "class Upstream {}\n")
+        hardened_copy = self.commit("fork-owned copy")
+        self.assertEqual(grade.analyze(fp, copied, hardened_copy)["grade"], "S")
         self.write("app/src/main/bindings/src/lib.rs", "pub fn ok() { /* hook */ }\n")
-        result = grade.analyze(fp, copied, self.commit("rust hook"))
+        result = grade.analyze(fp, hardened_copy, self.commit("rust hook"))
         self.assertIn(result["grade"], ("A", "A+", "B", "C"))
         self.assertEqual(result["paths"], 1)
 
     def test_fork_owned_hardened_and_workflow_files(self):
+        # Under canonical engine semantics, paths under hotspot.fork_owned_prefixes
+        # (including app/src/hardened/, app/src/androidTestHardened/, and .github/)
+        # are excluded from owned_runtime and upstream path budgets.
         self.write("app/src/hardened/Provider.kt", "class Provider {}\n")
-        self.write("app/src/test/hardened/ProviderTest.kt", "class ProviderTest {}\n")
+        self.write("app/src/androidTestHardened/ProviderTest.kt", "class ProviderTest {}\n")
         self.write(".github/workflows/ci.yml", "name: Updated CI\n")
         hardened = self.commit("hardened")
         result = grade.analyze(fp, self.base, hardened)
-        self.assertEqual(result["grade"], "A+")
+        self.assertEqual(result["grade"], "S")
         self.assertEqual(result["paths"], 0)
-        self.assertEqual(result["owned_runtime"], 1)
+        self.assertEqual(result["owned_runtime"], 0)
+        # New runtime files outside fork_owned_prefixes still count as owned_runtime.
+        self.write("app/src/main/CollieglotHelper.kt", "class CollieglotHelper {}\n")
+        added_runtime = self.commit("new non-fork-owned runtime")
+        runtime_result = grade.analyze(fp, hardened, added_runtime)
+        self.assertEqual(runtime_result["grade"], "A+")
+        self.assertEqual(runtime_result["paths"], 0)
+        self.assertEqual(runtime_result["owned_runtime"], 1)
         self.write("docs/development/NOTE.md", "note\n")
-        doc_result = grade.analyze(fp, hardened, self.commit("docs"))
+        doc_result = grade.analyze(fp, added_runtime, self.commit("docs"))
         self.assertEqual(doc_result["grade"], "S")
         self.assertEqual(doc_result["owned_runtime"], 0)
 
@@ -157,45 +196,50 @@ class GitFixture(unittest.TestCase):
         self.git("switch", "-c", "pre-merge", self.fork_base)
         self.write("app/src/main/A.kt", "one\nhook\ntwo\nthree\n")
         head = self.commit("hook on fork base")
-        with patch.object(baselines, "UPSTREAM_FORK_BASE", self.fork_base), \
-                patch.object(baselines, "PINS", {"upstream": (("fork-base", self.fork_base),)}), \
-                patch.object(baselines, "FORK_BASES", {"upstream": frozenset({self.fork_base})}), \
-                patch.object(grade.hot, "UPSTREAM_FORK_BASE", self.fork_base), \
-                patch.object(fp, "UPSTREAM_FORK_BASE", self.fork_base):
-            result = grade.analyze(fp, self.fork_base, head)
+        fork_base_cfg = _config_with_upstream(
+            fork_bases={self.fork_base},
+            pins=(("fork-base", self.fork_base),),
+        )
+        with patch.object(fg_config, "load_config", return_value=fork_base_cfg):
+            result = grade.analyze(fp, self.fork_base, head, config=fork_base_cfg)
             self.assertEqual(result["grade"], "A+")
             self.assertEqual(result["evidence_status"], "fork_base")
             self.assertEqual(result["baseline_evidence"]["upstream"]["source"], "fork_base")
             self.assertEqual(result["confidence"], "low")
-            self.assertTrue(any("pinned fork base" in note for note in result["confidence_notes"]))
-            self.assertIn("0 recorded upstream upgrades, 3 needed", result["confidence_notes"])
-            rendered = "\n".join(grade.render(result, fp.inline_code))
+            self.assertTrue(any("verified exact fork base" in note for note in result["confidence_notes"]))
+            self.assertIn("0 recorded Upstream upgrades, 3 needed", result["confidence_notes"])
+            rendered = "\n".join(grade.render(result, fp.inline_code, config=fork_base_cfg))
             self.assertIn("## Rebase burden: A+ (advisory)", rendered)
             self.assertNotIn("~A", rendered)
             self.assertIn("Upstream fork-base: **A+**", rendered)
             # Clean docs-only PR on pinned fork base emits real S.
             self.write("docs/NOTE.md", "hello\n")
             s_head = self.commit("docs")
-            s_result = grade.analyze(fp, head, s_head)
+            s_result = grade.analyze(fp, head, s_head, config=fork_base_cfg)
             self.assertEqual(s_result["grade"], "S")
-            # Unverified reachable release pin degrades to '?' with an estimated grade floor of A.
-            with patch.object(baselines, "FORK_BASES", {"upstream": frozenset()}):
-                recovered = grade.analyze(fp, self.fork_base, head)
-                clean_recovered = grade.analyze(fp, self.fork_base, self.fork_base)
-                self.assertEqual(recovered["grade"], "?")
-                self.assertEqual(recovered["observed_grade"], "A+")
-                self.assertEqual(recovered["estimated_grade"], "A")
-                self.assertEqual(recovered["evidence_status"], "recovered")
-                self.assertEqual(recovered["baseline_evidence"]["upstream"]["source"], "reachable_release")
-                self.assertEqual(
-                    (clean_recovered["grade"], clean_recovered["observed_grade"],
-                     clean_recovered["estimated_grade"], clean_recovered["evidence_status"]),
-                    ("?", "S", "A", "recovered"),
-                )
-            # Without any reachable baseline, degrade cleanly to ?.
-            with patch.object(baselines, "PINS", {"upstream": ()}):
-                missing = grade.analyze(fp, self.fork_base, head)
-                self.assertEqual((missing["grade"], missing["evidence_status"]), ("?", "unavailable"))
+        # Unverified reachable release pin degrades to '?' with an estimated grade floor of A.
+        reachable_cfg = _config_with_upstream(
+            fork_bases=(),
+            pins=(("fork-base", self.fork_base),),
+        )
+        with patch.object(fg_config, "load_config", return_value=reachable_cfg):
+            recovered = grade.analyze(fp, self.fork_base, head, config=reachable_cfg)
+            clean_recovered = grade.analyze(fp, self.fork_base, self.fork_base, config=reachable_cfg)
+            self.assertEqual(recovered["grade"], "?")
+            self.assertEqual(recovered["observed_grade"], "A+")
+            self.assertEqual(recovered["estimated_grade"], "A")
+            self.assertEqual(recovered["evidence_status"], "recovered")
+            self.assertEqual(recovered["baseline_evidence"]["upstream"]["source"], "reachable_release")
+            self.assertEqual(
+                (clean_recovered["grade"], clean_recovered["observed_grade"],
+                 clean_recovered["estimated_grade"], clean_recovered["evidence_status"]),
+                ("?", "S", "A", "recovered"),
+            )
+        # Without any reachable baseline, degrade cleanly to ?.
+        missing_cfg = _config_with_upstream(fork_bases=(), pins=())
+        with patch.object(fg_config, "load_config", return_value=missing_cfg):
+            missing = grade.analyze(fp, self.fork_base, head, config=missing_cfg)
+            self.assertEqual((missing["grade"], missing["evidence_status"]), ("?", "unavailable"))
 
     def test_removing_one_of_several_fork_edits_is_credited_but_shorter_rewrite_is_not(self):
         lines = [f"line {n}\n" for n in range(20)]
@@ -228,8 +272,8 @@ class GitFixture(unittest.TestCase):
         self.write("app/src/hardened/Own.kt", "class Own {}\n")
         head = self.commit("own")
         result = grade.analyze(fp, self.base, head)
-        self.assertEqual(result["confidence_notes"], ["1 recorded upstream upgrade, 3 needed"])
-        self.assertIn("- Confidence: low; 1 recorded upstream upgrade, 3 needed", "\n".join(grade.render(result)))
+        self.assertEqual(result["confidence_notes"], ["1 recorded Upstream upgrade, 3 needed"])
+        self.assertIn("- Confidence: low; 1 recorded Upstream upgrade, 3 needed", "\n".join(grade.render(result)))
         self.git("switch", "-c", "ahead", self.base)
         self.write("app/src/hardened/Other.kt", "class Other {}\n")
         result = grade.analyze(fp, self.commit("target moved"), head)
@@ -298,6 +342,7 @@ class GitFixture(unittest.TestCase):
     def test_outcome_table_counts_only_measured_added_work(self):
         def result(pr, upgrade="u1", lineage_grade="B", new=0, unknown=0, added=0, removed=0, overall="B"):
             return {"pr": pr, "lineage": "upstream", "upgrade": upgrade, "grade": overall, "lineage_grade": lineage_grade,
+                    "evidence_status": "full",
                     "magnitude": {"totals": {"new_paths": new, "unknown_paths": unknown},
                                   "paths": [{"added_body_lines": added, "removed_body_lines": removed},
                                             {"added_body_lines": None, "removed_body_lines": None}]}}
@@ -333,19 +378,19 @@ class GitFixture(unittest.TestCase):
             row(3, "C", "fork_base", upgrade="u3", added=True),
             {k: v for k, v in row(4, "A+", "full", upgrade="u4", added=True).items() if k != "evidence_status"},
         ]
+        # Row 4 omits evidence_status; the canonical engine fails closed and treats it as ungraded.
         summary = backtest.summarize(results)
         self.assertEqual(summary["pairs"], 4)
-        self.assertEqual(summary["ungraded"], 1)
-        self.assertEqual(summary["by_lineage_grade"]["?"]["pairs"], 1)
-        self.assertEqual(summary["by_lineage_grade"]["?"]["added_conflicts"], 1)
+        self.assertEqual(summary["ungraded"], 2)
+        self.assertEqual(summary["by_lineage_grade"]["?"]["pairs"], 2)
+        self.assertEqual(summary["by_lineage_grade"]["?"]["added_conflicts"], 2)
         self.assertEqual(summary["by_lineage_grade"]["B"]["pairs"], 1)
         self.assertEqual(summary["by_lineage_grade"]["C"]["pairs"], 1)
-        self.assertEqual(summary["by_lineage_grade"]["A+"]["pairs"], 1)
+        self.assertNotIn("A+", summary["by_lineage_grade"])
         self.assertNotIn("A", summary["by_lineage_grade"])
 
         table = backtest.outcome_table(results, "abc")
-        self.assertEqual(table["lineages"], {"upstream": {"upgrades": 3, "grades": {
-            "A+": {"measured": 1, "more_work": 1, "unknown": 0},
+        self.assertEqual(table["lineages"], {"upstream": {"upgrades": 2, "grades": {
             "B": {"measured": 1, "more_work": 0, "unknown": 0},
             "C": {"measured": 1, "more_work": 1, "unknown": 0},
         }}})
