@@ -159,10 +159,13 @@ class GitFixture(unittest.TestCase):
         copied = self.commit("copy")
         result = grade.analyze(fp, self.base, copied)
         self.assertIn(result["grade"], ("C", "D", "F"))
-        # Canonical engine excludes fork_owned_prefixes from copied and owned_runtime.
+        # Canonical engine excludes fork_owned_prefixes from copied-upstream checks,
+        # while fork-owned runtime paths still count toward owned_runtime (A+).
         self.write("app/src/hardened/Copy.kt", "class Upstream {}\n")
         hardened_copy = self.commit("fork-owned copy")
-        self.assertEqual(grade.analyze(fp, copied, hardened_copy)["grade"], "S")
+        hardened_result = grade.analyze(fp, copied, hardened_copy)
+        self.assertEqual(hardened_result["grade"], "A+")
+        self.assertEqual(hardened_result["owned_runtime"], 1)
         self.write("app/src/main/bindings/src/lib.rs", "pub fn ok() { /* hook */ }\n")
         result = grade.analyze(fp, hardened_copy, self.commit("rust hook"))
         self.assertIn(result["grade"], ("A", "A+", "B", "C"))
@@ -170,16 +173,17 @@ class GitFixture(unittest.TestCase):
 
     def test_fork_owned_hardened_and_workflow_files(self):
         # Under canonical engine semantics, paths under hotspot.fork_owned_prefixes
-        # (including app/src/hardened/, app/src/androidTestHardened/, and .github/)
-        # are excluded from owned_runtime and upstream path budgets.
+        # are excluded from upstream path budgets; runtime files under app/src/hardened/
+        # still count toward owned_runtime (A+), while androidTestHardened/ and .github/
+        # are excluded by test_regex and runtime_exclude_prefixes.
         self.write("app/src/hardened/Provider.kt", "class Provider {}\n")
         self.write("app/src/androidTestHardened/ProviderTest.kt", "class ProviderTest {}\n")
         self.write(".github/workflows/ci.yml", "name: Updated CI\n")
         hardened = self.commit("hardened")
         result = grade.analyze(fp, self.base, hardened)
-        self.assertEqual(result["grade"], "S")
+        self.assertEqual(result["grade"], "A+")
         self.assertEqual(result["paths"], 0)
-        self.assertEqual(result["owned_runtime"], 0)
+        self.assertEqual(result["owned_runtime"], 1)
         # New runtime files outside fork_owned_prefixes still count as owned_runtime.
         self.write("app/src/main/CollieglotHelper.kt", "class CollieglotHelper {}\n")
         added_runtime = self.commit("new non-fork-owned runtime")
