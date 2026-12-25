@@ -129,8 +129,10 @@ def analyze(fp, base, head, cache=None):
     if not refs:
         return {"grade": "?", "reason": "No verified reachable upstream baseline", "base": base, "head": head,
                 "lineages": {}, "baseline_evidence": {}, "evidence_status": "unavailable"}
-    all_recorded = set(refs) == set(lineages) and all(e["source"] == "recorded_merge" for e in evidence.values())
-    all_present = set(refs) == set(lineages)
+    full = set(refs) == set(lineages) and all(e["source"] == "recorded_merge" for e in evidence.values())
+    exact = set(refs) == set(lineages) and all(
+        e["source"] in {"recorded_merge", "fork_base"} for e in evidence.values()
+    )
 
     def tree(ref):
         return cached(("tree", ref), lambda r=ref: tree_entries(fp, r))
@@ -238,14 +240,16 @@ def analyze(fp, base, head, cache=None):
         if len(merges) < MIN_CONFIDENT_UPGRADES:
             notes.append(f"{len(merges)} recorded {kind} "
                          f"{'upgrade' if len(merges) == 1 else 'upgrades'}, {MIN_CONFIDENT_UPGRADES} needed")
-    # Emit real S-F grades whenever every configured lineage has a verified
-    # baseline (including the pinned fork base when 0 upgrades are recorded).
-    # Only degrade to "?" / estimated when a lineage is missing.
-    if not all_present:
+    # Recorded merges and verified exact fork bases emit authoritative S-F grades.
+    # Unverified reachable release pins only prove ancestry and degrade to '?' with
+    # an estimated grade floor of A.
+    evidence_status = "full" if full else ("fork_base" if exact else "recovered")
+    if not exact:
         estimate = GRADES[max(GRADES.index(total["grade"]), GRADES.index("A"))]
+        reason = ("Incomplete integration provenance" if set(refs) != set(lineages)
+                  else "Reachable release pin is not a verified exact fork base")
         total = {**total, "grade": "?", "estimated_grade": estimate,
-                 "observed_grade": total["grade"], "reason": "Incomplete integration provenance"}
-    evidence_status = "full" if all_recorded else ("recovered" if all_present else "partial")
+                 "observed_grade": total["grade"], "reason": reason}
     return {**total, "baseline_evidence": evidence,
             "evidence_status": evidence_status,
             "base": base, "head": head, "origin": origin, "rubric": RUBRIC,
@@ -378,7 +382,7 @@ def track_record(report):
         return []
     try:
         table = json.loads(OUTCOMES_PATH.read_text(encoding="utf-8"))
-        if report["evidence_status"] != "full" or table["rubric"] != report["rubric"]:
+        if report["evidence_status"] not in {"full", "fork_base"} or table["rubric"] != report["rubric"]:
             return []
         lines = []
         for kind, lineage in report["lineages"].items():
@@ -397,6 +401,8 @@ def track_record(report):
 
 def path_advice(rows):
     """Suggest the most useful next step for one path. A prompt for review, not a required fix."""
+    if any(r["path"] == "Cargo.lock" or r["path"].endswith("/Cargo.lock") for r in rows):
+        return "regenerate, don't hand-merge"
     if any(r["opaque"] for r in rows):
         return "Git cannot show this change as text, so check it by hand"
     if any(r["copied"] for r in rows):

@@ -15,6 +15,11 @@ PINS = {
         ("fork-base", UPSTREAM_FORK_BASE),
     ),
 }
+# Verified exact fork bases with zero intervening upstream imports before the
+# first recorded integration.
+FORK_BASES = {
+    "upstream": frozenset({UPSTREAM_FORK_BASE}),
+}
 REPOSITORY = {"upstream": "DavidVentura/offline-translator"}
 
 
@@ -43,6 +48,6 @@ def recover(fp, origin, kind, pins=None):
     if not maxima or len({oid for _, oid in maxima}) != 1:
         return None
     tag, oid = maxima[-1]
-    source = "fork_base" if oid == UPSTREAM_FORK_BASE and tag == "fork-base" else "reachable_release"
+    source = "fork_base" if oid in FORK_BASES.get(kind, ()) else "reachable_release"
     return {"kind": kind, "repository": REPOSITORY[kind], "ref": tag, "upstream_parent": oid,
             "source": source}

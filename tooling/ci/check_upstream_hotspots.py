@@ -57,7 +57,7 @@ COMPARISON = {
 MIN_FIELD_CHARS = 20
 SOURCE_MAX_HUNKS = 6
 # Generated files that dependency or profile updates must rewrite; conflicts there are regenerated, not resolved.
-GENERATED_PATH_RE = re.compile(r"^(?:gradle/verification-metadata\.xml|.*/src/[^/]+/generated/.*)$")
+GENERATED_PATH_RE = re.compile(r"^(?:gradle/verification-metadata\.xml|.*/src/[^/]+/generated/.*|(?:.+/)?Cargo\.lock)$")
 DEFAULT_DAYS = 180
 DEFAULT_MIN_COMMITS = 6
 DEFAULT_MAX_HUNKS = 3

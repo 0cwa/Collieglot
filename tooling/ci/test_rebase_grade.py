@@ -56,6 +56,15 @@ class GradeCeilings(unittest.TestCase):
         result = grade.grade_rows([row()] * 20)
         self.assertEqual((result["grade"], result["reasons"]), ("D", ["Broad integration surface or rewrite"]))
 
+    def test_cargo_lock_is_generated_and_gets_regenerate_advice(self):
+        self.assertTrue(grade.hot.GENERATED_PATH_RE.match("Cargo.lock"))
+        self.assertTrue(grade.hot.GENERATED_PATH_RE.match("app/src/main/bindings/Cargo.lock"))
+        self.assertFalse(grade.hot.GENERATED_PATH_RE.match("fooCargo.lock"))
+        self.assertFalse(grade.hot.GENERATED_PATH_RE.match("Cargo.lock.bak"))
+        self.assertFalse(grade.hot.GENERATED_PATH_RE.match("/Cargo.lock"))
+        for path in ("Cargo.lock", "app/src/main/bindings/Cargo.lock"):
+            self.assertEqual(grade.path_advice([row(path=path, churn=10)]), "regenerate, don't hand-merge")
+
     def test_optional_outcomes_file_matches_rubric_if_present(self):
         if grade.OUTCOMES_PATH.is_file():
             table = json.loads(grade.OUTCOMES_PATH.read_text(encoding="utf-8"))
@@ -150,11 +159,12 @@ class GitFixture(unittest.TestCase):
         head = self.commit("hook on fork base")
         with patch.object(baselines, "UPSTREAM_FORK_BASE", self.fork_base), \
                 patch.object(baselines, "PINS", {"upstream": (("fork-base", self.fork_base),)}), \
+                patch.object(baselines, "FORK_BASES", {"upstream": frozenset({self.fork_base})}), \
                 patch.object(grade.hot, "UPSTREAM_FORK_BASE", self.fork_base), \
                 patch.object(fp, "UPSTREAM_FORK_BASE", self.fork_base):
             result = grade.analyze(fp, self.fork_base, head)
             self.assertEqual(result["grade"], "A+")
-            self.assertEqual(result["evidence_status"], "recovered")
+            self.assertEqual(result["evidence_status"], "fork_base")
             self.assertEqual(result["baseline_evidence"]["upstream"]["source"], "fork_base")
             self.assertEqual(result["confidence"], "low")
             self.assertTrue(any("pinned fork base" in note for note in result["confidence_notes"]))
@@ -168,6 +178,20 @@ class GitFixture(unittest.TestCase):
             s_head = self.commit("docs")
             s_result = grade.analyze(fp, head, s_head)
             self.assertEqual(s_result["grade"], "S")
+            # Unverified reachable release pin degrades to '?' with an estimated grade floor of A.
+            with patch.object(baselines, "FORK_BASES", {"upstream": frozenset()}):
+                recovered = grade.analyze(fp, self.fork_base, head)
+                clean_recovered = grade.analyze(fp, self.fork_base, self.fork_base)
+                self.assertEqual(recovered["grade"], "?")
+                self.assertEqual(recovered["observed_grade"], "A+")
+                self.assertEqual(recovered["estimated_grade"], "A")
+                self.assertEqual(recovered["evidence_status"], "recovered")
+                self.assertEqual(recovered["baseline_evidence"]["upstream"]["source"], "reachable_release")
+                self.assertEqual(
+                    (clean_recovered["grade"], clean_recovered["observed_grade"],
+                     clean_recovered["estimated_grade"], clean_recovered["evidence_status"]),
+                    ("?", "S", "A", "recovered"),
+                )
             # Without any reachable baseline, degrade cleanly to ?.
             with patch.object(baselines, "PINS", {"upstream": ()}):
                 missing = grade.analyze(fp, self.fork_base, head)
@@ -306,21 +330,24 @@ class GitFixture(unittest.TestCase):
         results = [
             row(1, "A", "recovered", upgrade="u1", added=True),
             row(2, "B", "full", upgrade="u2", added=False),
-            {k: v for k, v in row(3, "A+", "full", upgrade="u3", added=True).items() if k != "evidence_status"},
+            row(3, "C", "fork_base", upgrade="u3", added=True),
+            {k: v for k, v in row(4, "A+", "full", upgrade="u4", added=True).items() if k != "evidence_status"},
         ]
         summary = backtest.summarize(results)
-        self.assertEqual(summary["pairs"], 3)
+        self.assertEqual(summary["pairs"], 4)
         self.assertEqual(summary["ungraded"], 1)
         self.assertEqual(summary["by_lineage_grade"]["?"]["pairs"], 1)
         self.assertEqual(summary["by_lineage_grade"]["?"]["added_conflicts"], 1)
         self.assertEqual(summary["by_lineage_grade"]["B"]["pairs"], 1)
+        self.assertEqual(summary["by_lineage_grade"]["C"]["pairs"], 1)
         self.assertEqual(summary["by_lineage_grade"]["A+"]["pairs"], 1)
         self.assertNotIn("A", summary["by_lineage_grade"])
 
         table = backtest.outcome_table(results, "abc")
-        self.assertEqual(table["lineages"], {"upstream": {"upgrades": 2, "grades": {
+        self.assertEqual(table["lineages"], {"upstream": {"upgrades": 3, "grades": {
             "A+": {"measured": 1, "more_work": 1, "unknown": 0},
             "B": {"measured": 1, "more_work": 0, "unknown": 0},
+            "C": {"measured": 1, "more_work": 1, "unknown": 0},
         }}})
 
     def test_comment_reports_the_track_record_only_when_it_applies(self):
@@ -336,6 +363,7 @@ class GitFixture(unittest.TestCase):
             self.assertIn("- Upstream v0.9.0: **A+**.", text)
             self.assertIn("- app/src/main/A.kt (**A+**): 1 edit, ", text)
             self.assertNotIn("Suggestion", text)
+            self.assertIn("track record", "\n".join(grade.render({**result, "evidence_status": "fork_base"})))
             self.assertNotIn("track record", "\n".join(grade.render({**result, "evidence_status": "recovered"})))
             path.write_text(json.dumps({**table, "rubric": "older"}))
             self.assertNotIn("track record", "\n".join(grade.render(result)))

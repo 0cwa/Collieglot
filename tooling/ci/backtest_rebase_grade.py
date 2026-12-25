@@ -272,9 +272,8 @@ def summarize(results):
     for result in results:
         if "error" in result:
             continue
-        # A grade against a recovered baseline is an estimate; do not mix it with recorded ones.
-        ungraded = result["grade"] == "?" or result.get("evidence_status", "full") != "full"
-        row = grades.setdefault("?" if ungraded else result["lineage_grade"], Counter(pairs=0, added_conflicts=0, changed_regions=0, unknown_regions=0))
+        graded = result["grade"] != "?" and result.get("evidence_status", "full") in {"full", "fork_base"}
+        row = grades.setdefault(result["lineage_grade"] if graded else "?", Counter(pairs=0, added_conflicts=0, changed_regions=0, unknown_regions=0))
         row["pairs"] += 1
         row["added_conflicts"] += bool(result["added"])
         row["changed_regions"] += bool(result["shared_regions_changed"])
@@ -299,8 +298,8 @@ def more_conflict_work(magnitude):
 def outcome_table(results, history):
     """Count measured outcomes per lineage and grade. Counts only: no model and no forecast.
 
-    Skips pull requests graded against a recovered or missing baseline, because
-    their grades are estimates and new pull requests never have one.
+    Includes recorded merges ("full") and verified exact fork bases ("fork_base").
+    Skips pull requests graded against an unverified recovered or missing baseline.
     """
     pairs, lineages = set(), {}
     for result in results:
@@ -308,7 +307,7 @@ def outcome_table(results, history):
         if pair in pairs or "error" in result or "magnitude" not in result:
             raise ValueError(f"PR #{pair[0]} ({pair[1]}) is duplicated, failed or has no magnitude")
         pairs.add(pair)
-        if result["grade"] == "?" or result.get("evidence_status", "full") != "full":
+        if result["grade"] == "?" or result.get("evidence_status", "full") not in {"full", "fork_base"}:
             continue
         lineage = lineages.setdefault(result["lineage"], {"upgrades": set(), "grades": {}})
         lineage["upgrades"].add(result["upgrade"])
