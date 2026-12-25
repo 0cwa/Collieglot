@@ -68,6 +68,7 @@ android {
     buildConfigField("String", "TRAILBLAZER_RELEASE_SIGNER_SHA256", buildConfigString(trailBlazerReleaseSigner))
     buildConfigField("boolean", "COLLIEGLOT_PRODUCTION", collieglotProduction.toString())
     buildConfigField("boolean", "HAS_ACCESSIBILITY_SERVICE", "true")
+    buildConfigField("boolean", "HAS_OFFLINE_ASR", (!hardenedProfile).toString())
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     if (hardenedProfile) testProguardFiles("proguard-hardened-instrumentation.pro")

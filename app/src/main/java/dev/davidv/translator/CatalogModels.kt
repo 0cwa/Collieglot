@@ -243,7 +243,7 @@ class LanguageCatalog private constructor(
                 ocrFiles = row.availability.ocrFiles,
                 dictionaryFiles = row.availability.dictionaryFiles,
                 ttsFiles = row.availability.ttsFiles,
-                asrFiles = row.availability.asrFiles,
+                asrFiles = BuildConfig.HAS_OFFLINE_ASR && row.availability.asrFiles,
               ),
           )
         }
@@ -300,16 +300,26 @@ class LanguageCatalog private constructor(
   fun startTranscription(
     spoken: SpokenLanguage,
     listener: TranscriptionListener,
-  ): SpeechTranscription =
-    when (spoken) {
+  ): SpeechTranscription {
+    if (!BuildConfig.HAS_OFFLINE_ASR) {
+      throw CatalogException.Other(reason = "Offline speech recognition is disabled in this build")
+    }
+    return when (spoken) {
       is SpokenLanguage.Known -> handle.startTranscription(spoken.language.code, listener)
       is SpokenLanguage.Detect ->
         handle.startTranscriptionDetecting(spoken.first.code, spoken.others.map { it.code }, listener)
     }
+  }
 
-  fun hasSpeechModel(languageCode: String): Boolean = handle.speechModelLanguages(languageCode).isNotEmpty()
+  fun hasSpeechModel(languageCode: String): Boolean =
+    BuildConfig.HAS_OFFLINE_ASR && handle.speechModelLanguages(languageCode).isNotEmpty()
 
-  fun speechModelLanguages(languageCode: String): List<Language> = handle.speechModelLanguages(languageCode).map(languagesByCode::getValue)
+  fun speechModelLanguages(languageCode: String): List<Language> =
+    if (BuildConfig.HAS_OFFLINE_ASR) {
+      handle.speechModelLanguages(languageCode).map(languagesByCode::getValue)
+    } else {
+      emptyList()
+    }
 
   fun availabilityFor(language: Language?): LangAvailability? = language?.let { availabilityByCode[it.code] }
 
@@ -584,7 +594,12 @@ class LanguageCatalog private constructor(
     languageCode: String,
     feature: Feature,
     selectedTtsPackId: String? = null,
-  ): DownloadPlan? = handle.planDownload(languageCode, feature, selectedTtsPackId)
+  ): DownloadPlan? =
+    if (feature == Feature.ASR && !BuildConfig.HAS_OFFLINE_ASR) {
+      null
+    } else {
+      handle.planDownload(languageCode, feature, selectedTtsPackId)
+    }
 
   fun planSupportDownloadByKind(kind: String): DownloadPlan? = handle.planSupportDownloadByKind(kind)
 

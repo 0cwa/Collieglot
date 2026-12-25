@@ -24,6 +24,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Log
 import androidx.annotation.StringRes
+import dev.davidv.translator.BuildConfig
 import dev.davidv.translator.Language
 import dev.davidv.translator.LanguageCatalog
 import dev.davidv.translator.R
@@ -83,7 +84,7 @@ class DictationController(
     spoken: SpokenLanguage,
     typed: String,
   ) {
-    if (current != null) return
+    if (!BuildConfig.HAS_OFFLINE_ASR || current != null) return
     val run = Run(typed, (spoken as? SpokenLanguage.Known)?.language)
     val listener =
       object : TranscriptionListener {

@@ -4,6 +4,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import android.view.WindowManager
@@ -15,6 +17,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import dev.davidv.translator.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -97,6 +100,22 @@ class HardenedProfileTest {
       assertFalse("${activity.simpleName} must not be exported", info.exported)
     }
     assertFalse(pm.getActivityInfo(ComponentName(context, dev.davidv.translator.ui.ModelSetupActivity::class.java), 0).exported)
+    assertFalse(pm.getActivityInfo(ComponentName(context, dev.davidv.translator.BubbleActivity::class.java), 0).exported)
+    assertFalse("Offline ASR must remain disabled in hardened builds", BuildConfig.HAS_OFFLINE_ASR)
+
+    val permissions =
+      pm.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty().toSet()
+    assertFalse("RECORD_AUDIO must remain stripped in hardened builds", android.Manifest.permission.RECORD_AUDIO in permissions)
+    val features =
+      pm.getPackageInfo(context.packageName, PackageManager.GET_CONFIGURATIONS).reqFeatures.orEmpty().mapNotNull { it.name }.toSet()
+    assertFalse("android.hardware.microphone must remain stripped in hardened builds", "android.hardware.microphone" in features)
+
+    val a11yComponent = ComponentName(context.packageName, "dev.davidv.translator.accessibilityOverlay.TranslatorAccessibilityService")
+    val a11yInfo = pm.getServiceInfo(a11yComponent, PackageManager.MATCH_DISABLED_COMPONENTS)
+    assertTrue("TranslatorAccessibilityService must be exported", a11yInfo.exported)
+    if (Build.VERSION.SDK_INT >= 30) {
+      assertNotNull("TranslatorAccessibilityService must be enabled on API 30+", pm.resolveService(Intent().setComponent(a11yComponent), 0))
+    }
 
     val restoredActivities = listOf("MainActivity", "ProcessTextActivity", "browser.BrowserActivity")
     restoredActivities.forEach { name ->
