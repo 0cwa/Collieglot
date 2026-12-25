@@ -432,6 +432,7 @@ class ForkFootprintTests(unittest.TestCase):
                   "upgrade_conflict_recurrence": [], "drift_intersection": [], "feature_collisions": []}
         with patch.object(fp, "baseline_upstreams", return_value={}), patch.object(fp, "paths_between", return_value=[]), \
                 patch.object(fp, "suspicious_upstream_trailers", return_value=[]), \
+                patch.object(fp, "untrailered_upstream_merges", return_value=[]), \
                 patch("check_upstream_hotspots.range_has_upstream_merge", return_value=True), \
                 contextlib.redirect_stderr(io.StringIO()):
             body = fp.pr_markdown(report)
@@ -456,6 +457,7 @@ class ForkFootprintTests(unittest.TestCase):
                     patch.object(fp, "baseline_upstreams", return_value={}), \
                     patch.object(fp, "paths_between", return_value=[]), \
                     patch.object(fp, "suspicious_upstream_trailers", return_value=[]), \
+                    patch.object(fp, "untrailered_upstream_merges", return_value=[]), \
                     patch("check_upstream_hotspots.range_has_upstream_merge", return_value=True), \
                     contextlib.redirect_stderr(errors):
                 body = fp.pr_markdown(report)
@@ -474,6 +476,7 @@ class ForkFootprintTests(unittest.TestCase):
                 patch.object(fp, "tree_blobs", return_value=edits), \
                 patch.object(fp, "paths_between", return_value=[*edits, "app/src/hardened/Collieglot.kt", ".github/workflows/ci.yml"]), \
                 patch.object(fp, "suspicious_upstream_trailers", return_value=[]), \
+                patch.object(fp, "untrailered_upstream_merges", return_value=[]), \
                 patch.object(busy, "file_edit", side_effect=lambda *args, **kwargs: edits[args[-1]]) as measure, \
                 patch.object(busy, "range_has_upstream_merge", return_value=False), \
                 patch.object(busy, "busy_file_edits", return_value=("fork-base@210261853a5d", [])):
