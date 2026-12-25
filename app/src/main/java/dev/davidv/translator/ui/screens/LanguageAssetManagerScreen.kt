@@ -804,7 +804,8 @@ private data class LanguageAssetRow(
     get() =
       installedTranslationSizeBytes +
         (if (dictionaryInstalled) dictionaryInfo?.size ?: 0L else 0L) +
-        (if (ttsInstalled) ttsSizeBytes else 0L)
+        (if (ttsInstalled) ttsSizeBytes else 0L) +
+        (if (asrInstalled) asrSizeBytes else 0L)
   val isTranslationVerified: Boolean
     get() =
       when {
@@ -1903,6 +1904,7 @@ private fun LanguageAssetCard(
               fromEnglishDownloadStatus = fromEnglishDownloadStatus,
               dictionaryDownloadStatus = dictionaryDownloadStatus,
               ttsDownloadStatus = ttsDownloadStatus,
+              asrDownloadStatus = asrDownloadStatus,
               onDownloadTranslation = onDownloadTranslation,
               onDeleteTranslation = onDeleteTranslation,
               onCancelTranslation = onCancelTranslation,
