@@ -1,10 +1,10 @@
 # Collieglot corresponding source
 
-To obtain the application source for the 0.3.2 APK and its build scripts,
+To obtain the application source for the 0.9.0-1 APK and its build scripts,
 clone the exact release tag:
 
 ```sh
-git clone --recurse-submodules --branch collieglot-v0.3.2 https://github.com/0cwa/Collieglot.git
+git clone --recurse-submodules --branch collieglot-v0.9.0-1 https://github.com/0cwa/Collieglot.git
 cd Collieglot
 docker build -t collieglot-build .
 docker run --rm -v "$PWD:/build/build/dev.davidv.translator/" \
@@ -31,6 +31,7 @@ Recursively initialize submodules in those pinned Git checkouts.
 | MNN | [Rust binding](https://github.com/DavidVentura/mnn-sys/tree/9c0d4527d5755de37affc5dd1517cf10073844ad) and [MNN source and license](https://github.com/alibaba/MNN/tree/670ea4f1f745de242f008a6e1f800cef7bd64dee), under Apache-2.0, with additional bundled third-party notices. |
 | Piper and eSpeak NG | The Rust [Piper source](https://github.com/DavidVentura/piper-rs) is pinned in the runtime lockfile. [eSpeak NG source and notices](https://github.com/espeak-ng/espeak-ng/tree/d7b26b545cef4b1e7cac8923af2e560cbd7c93e2) include `COPYING`, `COPYING.APACHE`, `COPYING.BSD2`, and `COPYING.UCD`. |
 | CLD2 | [Rust binding and nested CLD2 source](https://github.com/DavidVentura/rust-cld2/tree/2bca970e413453717e000a1e878bedf2d3d45e75) and their included public domain and Apache-2.0 notices. |
+| TinyASR | `tinyasr 0.1.0` (pinned in the runtime lockfile, GPL-3.0-or-later) for on-device speech recognition, with speech models and Silero VAD (MIT) cross-verified against [dkaraush/tinyasr@39021c53](https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b). |
 | Android native libraries | See the pinned NDK sources and `NOTICE` files for libc++, the [AndroidX source and notices](https://android.googlesource.com/platform/frameworks/support/) for CameraX and Graphics, and [JNA 5.14.0](https://github.com/java-native-access/jna/tree/5.14.0) for JNA and libffi licenses and corresponding source. |
 
 Model binary files are obtained separately. The
@@ -42,5 +43,5 @@ The APK includes a copy of the third-party license and notice texts. Read
 the bundled copy with:
 
 ```sh
-unzip -p Collieglot-v0.3.2-arm64-v8a.apk assets/third-party-notices.txt.gzip | gzip -dc
+unzip -p Collieglot-v0.9.0-1-arm64-v8a.apk assets/third-party-notices.txt.gzip | gzip -dc
 ```
