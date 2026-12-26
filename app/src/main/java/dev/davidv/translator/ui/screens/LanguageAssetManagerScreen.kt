@@ -1930,6 +1930,10 @@ private fun LanguageAssetCard(
             }
             ExtraFeatureRow(extraRow)
           }
+          if (row.asrVisible) {
+            (androidx.compose.ui.platform.LocalContext.current.applicationContext as? dev.davidv.translator.ui.components.VoiceInputUi)
+              ?.LanguageAsrSpeechNote(asrInstalled = row.asrInstalled)
+          }
         }
       }
     }
