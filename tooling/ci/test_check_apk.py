@@ -18,8 +18,8 @@ def make_valid_manifest():
         "manifest",
         {
             "package": check_apk.PACKAGE,
-            ANDROID + "versionName": "0.3.2",
-            ANDROID + "versionCode": "62",
+            ANDROID + "versionName": "0.9.0-1",
+            ANDROID + "versionCode": "72",
         },
     )
     ElementTree.SubElement(

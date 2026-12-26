@@ -21,7 +21,7 @@ Join the [Collieglot Matrix room](https://link.sable.moe/#/!WOjUHnJZbG2i9rCnA6yI
 
 The Collieglot APK uses package `org.collieglot.translator` and signing certificate SHA-256 `1bbe9d70013539dfa950f6042169b28c832cad61cd0dc547573cbdfe92c4ce25`.
 
-You can also download an APK from [GitHub Releases](https://github.com/0cwa/Collieglot/releases). Install it on Android, open **Set up model**, and download a direction before translating. Compatible [Collie IM](https://github.com/0cwa/collieim-android) TrailBlazer versions can request translations after you grant access; see the [translation provider contract](docs/contracts/translation-provider-ipc-v1.md) and [release notes](docs/release/v0.3.2.md).
+You can also download an APK from [GitHub Releases](https://github.com/0cwa/Collieglot/releases). Install it on Android, open **Set up model**, and download a direction before translating. Compatible [Collie IM](https://github.com/0cwa/collieim-android) TrailBlazer versions can request translations after you grant access; see the [translation provider contract](docs/contracts/translation-provider-ipc-v1.md) and [release notes](docs/release/v0.9.0-1.md).
 
 For offline imports, follow [model setup](docs/models/POLICY.md): Collieglot imports the compressed files through the app and stores verified models privately. [OFFLINE_SETUP.md](OFFLINE_SETUP.md) describes the upstream setup after linking to the Collieglot guide.
 

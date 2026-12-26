@@ -60,8 +60,8 @@ android {
     applicationId = if (collieglotProduction) "org.collieglot.translator" else "dev.davidv.translator"
     minSdk = 23
     targetSdk = 36
-    versionCode = if (collieglotProduction) 6 else 34
-    versionName = if (collieglotProduction) "0.3.2" else "0.9.0"
+    versionCode = if (collieglotProduction) 7 else 34
+    versionName = if (collieglotProduction) "0.9.0-1" else "0.9.0"
     manifestPlaceholders["collieglotAppLabel"] = if (collieglotProduction) "@string/collieglot_name" else "@string/hardened_app_name"
     buildConfigField("String", "TRANSLATION_CLIENT_PACKAGE", buildConfigString("im.collie.app.trailblazer"))
     buildConfigField("String", "TRANSLATION_CLIENT_SIGNER_SHA256", buildConfigString(translationClientSigner))

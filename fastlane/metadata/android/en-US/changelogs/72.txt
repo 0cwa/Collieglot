@@ -1,0 +1,1 @@
+Rebased onto upstream offline-translator 0.9.0 (SRT subtitle translation, optional Quick Translate bubble, Auto default source, CPU thread controls), enabled SHA-256-pinned on-device voice input, and added the Settings voice-input selector, quiet SpeechDog option, and setup sheets translated into 37 languages.
