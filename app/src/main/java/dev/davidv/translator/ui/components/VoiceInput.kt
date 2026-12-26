@@ -27,17 +27,23 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import dev.davidv.translator.Feature
 import dev.davidv.translator.Language
 import dev.davidv.translator.R
 import dev.davidv.translator.SpokenLanguage
+import dev.davidv.translator.TranslatorApplication
 import dev.davidv.translator.TranslatorMessage
 import dev.davidv.translator.ui.DictationState
 import dev.davidv.translator.ui.appendSpoken
@@ -47,6 +53,7 @@ class VoiceInput(
   val state: DictationState,
   val onStart: (SpokenLanguage, String) -> Unit,
   val onFinish: () -> Unit,
+  val onManageLanguages: (() -> Unit)? = null,
 ) {
   companion object {
     val NONE = VoiceInput(spoken = null, DictationState.Idle, { _, _ -> }, {})
@@ -71,12 +78,18 @@ fun rememberVoiceInputButton(
   val context = LocalContext.current
   val listening = voiceInput.state != DictationState.Idle
   val otherApp = rememberOtherSpeechApp(input, from, onMessage)
+  val voiceInputUi = context.applicationContext as? VoiceInputUi
+  val preferExternal = voiceInputUi?.preferExternalSpeechApp?.collectAsState()?.value ?: false
+  var showSetupSheet by rememberSaveable { mutableStateOf(false) }
+  var showPermissionDeniedSheet by rememberSaveable { mutableStateOf(false) }
 
   val requestMicrophone =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
       if (granted) {
         // The model can be gone by the time the permission is granted.
         voiceInput.spoken?.let { voiceInput.onStart(it, input) }
+      } else if (voiceInputUi != null) {
+        showPermissionDeniedSheet = true
       } else {
         Toast.makeText(context, context.getString(R.string.dictation_needs_microphone), Toast.LENGTH_LONG).show()
       }
@@ -85,8 +98,31 @@ fun rememberVoiceInputButton(
   StopListeningWhenGone(voiceInput.onFinish)
   KeepScreenOn(listening)
 
+  if (voiceInputUi != null) {
+    val hasBuiltInModelOption =
+      remember(from.code) {
+        val app = context.applicationContext as? TranslatorApplication
+        runCatching { app?.catalogRepository?.catalog?.value?.sizeBytesForFeature(from.code, Feature.ASR) ?: 0L }.getOrDefault(0L) > 0L
+      }
+    voiceInputUi.VoiceInputSheets(
+      language = from,
+      hasBuiltInModelOption = hasBuiltInModelOption,
+      otherApp = otherApp,
+      onManageLanguages = voiceInput.onManageLanguages,
+      showSetupSheet = showSetupSheet,
+      onDismissSetupSheet = { showSetupSheet = false },
+      showPermissionDeniedSheet = showPermissionDeniedSheet,
+      onDismissPermissionDeniedSheet = { showPermissionDeniedSheet = false },
+    )
+  }
+
   if (listening) return VoiceInputButton(listening = true, onClick = voiceInput.onFinish)
-  val spoken = voiceInput.spoken ?: return otherApp?.let { VoiceInputButton(listening = false, onClick = it) }
+  val spoken = if (preferExternal) null else voiceInput.spoken
+  if (spoken == null) {
+    if (otherApp != null) return VoiceInputButton(listening = false, onClick = otherApp)
+    if (voiceInputUi != null) return VoiceInputButton(listening = false, onClick = { showSetupSheet = true })
+    return null
+  }
   return VoiceInputButton(listening = false) {
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
       voiceInput.onStart(spoken, input)
@@ -121,10 +157,14 @@ private fun rememberOtherSpeechApp(
   onMessage: (TranslatorMessage) -> Unit,
 ): (() -> Unit)? {
   val context = LocalContext.current
-  val isAvailable =
-    remember {
-      Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(context.packageManager) != null
-    }
+  var isAvailable by remember(context) {
+    mutableStateOf(
+      Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(context.packageManager) != null,
+    )
+  }
+  LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+    isAvailable = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(context.packageManager) != null
+  }
   if (!isAvailable) {
     return null
   }

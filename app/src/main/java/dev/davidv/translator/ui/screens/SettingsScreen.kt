@@ -823,6 +823,9 @@ fun SettingsScreen(
         }
       }
 
+      (context.applicationContext as? dev.davidv.translator.ui.components.VoiceInputUi)
+        ?.SettingsVoiceInputCard(catalog = catalog, sourceLanguages = sourceLanguages, onManageLanguages = onManageLanguages)
+
       // Text to Speech Section
       AppCard(
         modifier = Modifier.fillMaxWidth().testTag("export-section:Text to speech"),

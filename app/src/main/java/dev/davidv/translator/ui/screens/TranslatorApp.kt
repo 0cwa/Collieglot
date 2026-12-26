@@ -798,6 +798,7 @@ fun TranslatorApp(
                           state = dictationState,
                           onStart = viewModel::startDictation,
                           onFinish = viewModel.dictation::finish,
+                          onManageLanguages = { navController.navigate("language_manager") },
                         ),
                       launchMode = currentLaunchMode,
                       pendingSharedImage = viewModel.pendingSharedImage,
