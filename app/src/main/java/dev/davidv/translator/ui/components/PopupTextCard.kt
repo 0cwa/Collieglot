@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -23,13 +25,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -41,6 +47,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.davidv.translator.AppSettings
 import dev.davidv.translator.Language
+import dev.davidv.translator.LaunchMode
 import dev.davidv.translator.R
 import dev.davidv.translator.ui.theme.AppLayout
 import dev.davidv.translator.ui.theme.LayoutDensity
@@ -142,6 +149,14 @@ internal fun minimumPopupHeight(settings: AppSettings): Dp {
   }
 }
 
+// On a short phone the keyboard can leave less than our minimum even with
+// the popup fully expanded. Reclaim the picker row until the keyboard closes.
+@Composable
+internal fun hidePopupLanguages(
+  height: Dp,
+  settings: AppSettings,
+): Boolean = WindowInsets.ime.getBottom(LocalDensity.current) > 0 && height < minimumPopupHeight(settings) - 16.dp
+
 internal fun popupFitsBothCards(
   height: Dp,
   density: LayoutDensity,
@@ -151,6 +166,30 @@ internal fun popupFitsBothCards(
   val header = dims.cardPaddingTop + dims.cardHeaderMinHeight + dims.cardBodyPaddingTop + dims.cardPaddingBottom
   val divider = if (density == LayoutDensity.Compact) dims.sectionSpacing else SplitHandleHeight
   return height >= divider + (header + 40.dp * fontScale) * 2
+}
+
+internal enum class PopupLayout { Single, Split, EditingSplit }
+
+// Changing from split cards to a single panel recreates the native EditText
+// and drops focus. Keep the same editor while the keyboard borrows space.
+@Composable
+internal fun popupLayout(
+  mode: LaunchMode,
+  settings: AppSettings,
+  height: Dp,
+): PopupLayout {
+  if (mode != LaunchMode.ReadonlyModal || settings.onlyShowOutputOnReadonlyModal) return PopupLayout.Single
+  val density = LocalDensity.current
+  val fits = popupFitsBothCards(height, AppLayout.density, settings.fontFactor * density.fontScale)
+  val splitBeforeKeyboard = remember { mutableStateOf(fits) }
+  val keyboardOpen = WindowInsets.ime.getBottom(density) > 0
+  if (!keyboardOpen) SideEffect { splitBeforeKeyboard.value = fits }
+  return when {
+    keyboardOpen && !splitBeforeKeyboard.value -> PopupLayout.Single
+    fits -> PopupLayout.Split
+    keyboardOpen -> PopupLayout.EditingSplit
+    else -> PopupLayout.Single
+  }
 }
 
 // The language picker already identifies both languages. In a short popup, give
@@ -189,15 +228,20 @@ internal fun PopupTextCard(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         if (panel.onSwitch != null) {
+          val keyboard = LocalSoftwareKeyboardController.current
+          val switchPane = {
+            if (panel.showInput) keyboard?.hide()
+            panel.onSwitch.invoke()
+          }
           BoxWithConstraints(Modifier.weight(1f)) {
             val label = stringResource(if (panel.showInput) R.string.feature_translation else R.string.a11y_show_original)
             if (maxWidth >= 112.dp * LocalDensity.current.fontScale) {
-              TextButton(onClick = panel.onSwitch) {
+              TextButton(onClick = switchPane) {
                 Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
             } else {
               val icon = painterResource(if (panel.showInput) R.drawable.ic_translate_button else R.drawable.flip)
-              IconButton(onClick = panel.onSwitch, modifier = Modifier.size(dimens.toolButtonSize)) {
+              IconButton(onClick = switchPane, modifier = Modifier.size(dimens.toolButtonSize)) {
                 Icon(icon, contentDescription = label, modifier = Modifier.size(dimens.toolIconSize))
               }
             }

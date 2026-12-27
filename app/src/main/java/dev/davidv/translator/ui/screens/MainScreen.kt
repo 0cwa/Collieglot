@@ -98,6 +98,7 @@ import dev.davidv.translator.ui.components.JapaneseOcrModeToggle
 import dev.davidv.translator.ui.components.LanguageEvent
 import dev.davidv.translator.ui.components.LanguageSelectionRow
 import dev.davidv.translator.ui.components.OutputTapMode
+import dev.davidv.translator.ui.components.PopupLayout
 import dev.davidv.translator.ui.components.PopupPanel
 import dev.davidv.translator.ui.components.ShareImage
 import dev.davidv.translator.ui.components.SplitHandle
@@ -107,8 +108,9 @@ import dev.davidv.translator.ui.components.TargetTabsHeader
 import dev.davidv.translator.ui.components.TranslationField
 import dev.davidv.translator.ui.components.VoiceInput
 import dev.davidv.translator.ui.components.ZoomableImageViewer
+import dev.davidv.translator.ui.components.hidePopupLanguages
 import dev.davidv.translator.ui.components.popupDimens
-import dev.davidv.translator.ui.components.popupFitsBothCards
+import dev.davidv.translator.ui.components.popupLayout
 import dev.davidv.translator.ui.components.rememberImageSourceActions
 import dev.davidv.translator.ui.components.wordAt
 import dev.davidv.translator.ui.components.wordRangeAt
@@ -240,7 +242,8 @@ fun MainScreen(
             .padding(horizontal = dimens.screenHorizontalPadding),
         verticalArrangement = Arrangement.spacedBy(dimens.sectionSpacing),
       ) {
-        Box(modifier = Modifier.testTag("export-section:Language selection")) {
+        BoxWithConstraints(modifier = Modifier.testTag("export-section:Language selection")) {
+          if (isPopup && hidePopupLanguages(maxHeight, settings)) return@BoxWithConstraints
           LanguageSelectionRow(
             from = from,
             to = to,
@@ -327,11 +330,9 @@ fun MainScreen(
               null
             }
 
-          val splitPopup =
-            launchMode == LaunchMode.ReadonlyModal && !settings.onlyShowOutputOnReadonlyModal &&
-              popupFitsBothCards(parentHeight, layoutDensity, settings.fontFactor * LocalDensity.current.fontScale)
+          val panelLayout = if (isPopup && displayImage == null) popupLayout(launchMode, settings, parentHeight) else null
           val popup =
-            if (isPopup && displayImage == null && !splitPopup) {
+            if (panelLayout == PopupLayout.Single) {
               PopupPanel(
                 result = output?.translated,
                 translating = translatingSelection,
@@ -541,7 +542,7 @@ fun MainScreen(
           } else {
             Column(
               modifier = Modifier.fillMaxSize(),
-            ) {
+            ) cards@{
               if (displayImage != null) {
                 Box(modifier = Modifier.fillMaxWidth()) {
                   ImageDisplaySection(
@@ -601,7 +602,12 @@ fun MainScreen(
                   Modifier
                     .fillMaxWidth()
                     .layout { measurable, constraints ->
-                      val height = (splitHeightPx * splitFraction.floatValue).roundToInt()
+                      val height =
+                        if (panelLayout == PopupLayout.EditingSplit) {
+                          constraints.maxHeight
+                        } else {
+                          (splitHeightPx * splitFraction.floatValue).roundToInt()
+                        }
                       val placeable =
                         measurable.measure(
                           constraints.copy(minHeight = height, maxHeight = height),
@@ -609,6 +615,7 @@ fun MainScreen(
                       layout(placeable.width, placeable.height) { placeable.place(0, 0) }
                     },
                 )
+                if (panelLayout == PopupLayout.EditingSplit) return@cards
                 // A tiny screen has no height to spare for a drag band, and its
                 // keypad users can't drag anyway, so the split stays at half.
                 when (layoutDensity) {
