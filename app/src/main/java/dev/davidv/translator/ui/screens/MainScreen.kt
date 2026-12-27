@@ -35,11 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -60,7 +56,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -103,19 +98,22 @@ import dev.davidv.translator.ui.components.JapaneseOcrModeToggle
 import dev.davidv.translator.ui.components.LanguageEvent
 import dev.davidv.translator.ui.components.LanguageSelectionRow
 import dev.davidv.translator.ui.components.OutputTapMode
+import dev.davidv.translator.ui.components.PopupPanel
 import dev.davidv.translator.ui.components.ShareImage
 import dev.davidv.translator.ui.components.SplitHandle
+import dev.davidv.translator.ui.components.SplitHandleHeight
 import dev.davidv.translator.ui.components.StyledTextFieldFocusController
 import dev.davidv.translator.ui.components.TargetTabsHeader
 import dev.davidv.translator.ui.components.TranslationField
 import dev.davidv.translator.ui.components.VoiceInput
 import dev.davidv.translator.ui.components.ZoomableImageViewer
+import dev.davidv.translator.ui.components.popupDimens
+import dev.davidv.translator.ui.components.popupFitsBothCards
 import dev.davidv.translator.ui.components.rememberImageSourceActions
 import dev.davidv.translator.ui.components.wordAt
 import dev.davidv.translator.ui.components.wordRangeAt
 import dev.davidv.translator.ui.theme.AppLayout
 import dev.davidv.translator.ui.theme.LayoutDensity
-import dev.davidv.translator.ui.theme.LocalAppSurfaces
 import dev.davidv.translator.ui.theme.TranslatorTheme
 import dev.davidv.translator.ui.theme.appCanvasColor
 import kotlinx.coroutines.flow.SharedFlow
@@ -173,6 +171,7 @@ fun MainScreen(
   launchMode: LaunchMode,
   pendingSharedImage: SharedFlow<android.net.Uri>? = null,
   isAutoSource: Boolean = false,
+  translatingSelection: Boolean = false,
 ) {
   var showFullScreenImage by remember { mutableStateOf(false) }
   var alternativesTarget by remember { mutableStateOf<AlternativesTarget?>(null) }
@@ -208,15 +207,15 @@ fun MainScreen(
       to = to,
       pendingSharedImage = pendingSharedImage,
     )
-  val extraTopPadding = if (launchMode == LaunchMode.Normal) 0.dp else 8.dp
+  val isPopup = launchMode != LaunchMode.Normal
+  val extraTopPadding = if (isPopup) 8.dp else 0.dp
   val context = LocalContext.current
-  val showOnlyOutputInReadonlyModal =
-    launchMode == LaunchMode.ReadonlyModal && settings.onlyShowOutputOnReadonlyModal
+  var showPopupInput by rememberSaveable { mutableStateOf(false) }
   val detectedInstalled =
     detectedLanguage?.takeIf(languageState::canBeSource)
   val mainScreenDescription = stringResource(R.string.a11y_main_screen)
   val layoutDensity = AppLayout.density
-  val dimens = layoutDensity.dimens
+  val dimens = if (isPopup) layoutDensity.popupDimens else layoutDensity.dimens
 
   // Handle back button when dictionary is open
   BackHandler(enabled = dictionary is DictionaryState.Open) {
@@ -226,33 +225,6 @@ fun MainScreen(
   Scaffold(
     modifier = Modifier.semantics { contentDescription = mainScreenDescription },
     containerColor = appCanvasColor(),
-    floatingActionButton = {
-      when (launchMode) {
-        LaunchMode.Normal -> {
-        }
-
-        LaunchMode.ReadonlyModal -> {
-        }
-
-        is LaunchMode.ReadWriteModal -> {
-          if (output != null) {
-            FloatingActionButton(
-              onClick = {
-                launchMode.reply(output.translated)
-              },
-              shape = FloatingActionButtonDefaults.smallShape,
-              modifier = Modifier.size(48.dp),
-            ) {
-              Icon(
-                painterResource(id = R.drawable.check),
-                contentDescription = stringResource(R.string.a11y_replace_text),
-                modifier = Modifier.size(24.dp),
-              )
-            }
-          }
-        }
-      }
-    },
   ) { paddingValues ->
     Box(
       modifier =
@@ -279,6 +251,7 @@ fun MainScreen(
             isAutoSource = isAutoSource,
             detectedInstalled = detectedInstalled,
             showAutoOption = !settings.disableCLD,
+            compactLabels = isPopup,
             drawable =
               if (launchMode == LaunchMode.Normal) {
                 Pair(stringResource(R.string.a11y_settings), R.drawable.settings)
@@ -305,14 +278,17 @@ fun MainScreen(
               .weight(1f),
         ) {
           val parentHeight = maxHeight
-          val parentHeightPx = with(LocalDensity.current) { parentHeight.toPx() }
+          // In a split popup the drag handle must not come out of the result's half.
+          val dividerHeight = if (layoutDensity == LayoutDensity.Compact) dimens.sectionSpacing else SplitHandleHeight
+          val splitHeight = if (isPopup) parentHeight - dividerHeight else parentHeight
+          val splitHeightPx = with(LocalDensity.current) { splitHeight.toPx() }
           val isWideLayout = maxWidth >= 600.dp && launchMode == LaunchMode.Normal
           // Only ever read from measure/drag lambdas: reading it during composition
           // would recompose both cards (and the interop EditText) on every drag frame.
           // Only the full screen remembers the split: popups are a fraction of the screen
           // tall, so a proportion picked for one doesn't carry over to the other.
           val splitFraction =
-            rememberSaveable {
+            rememberSaveable(isPopup) {
               mutableFloatStateOf(
                 when (launchMode) {
                   LaunchMode.Normal -> settings.mainInputSplit.fraction
@@ -351,6 +327,22 @@ fun MainScreen(
               null
             }
 
+          val splitPopup =
+            launchMode == LaunchMode.ReadonlyModal && !settings.onlyShowOutputOnReadonlyModal &&
+              popupFitsBothCards(parentHeight, layoutDensity, settings.fontFactor * LocalDensity.current.fontScale)
+          val popup =
+            if (isPopup && displayImage == null && !splitPopup) {
+              PopupPanel(
+                result = output?.translated,
+                translating = translatingSelection,
+                inputRequested = showPopupInput,
+                toggle = { showPopupInput = !showPopupInput },
+                reply = (launchMode as? LaunchMode.ReadWriteModal)?.reply,
+              )
+            } else {
+              null
+            }
+
           val renderInputCard: @Composable (Modifier) -> Unit = { cardModifier ->
             val isOtherAudioActive = speech.target.let { it != null && it != SpeechTarget.INPUT }
             val canSpeakInput =
@@ -359,7 +351,11 @@ fun MainScreen(
               input = input,
               inputTransliteration = inputTransliteration,
               from = inputLanguage,
-              onMessage = onMessage,
+              onMessage = { message ->
+                // Keep the editor under the user's fingers when live translation finishes.
+                if (isPopup && message is TranslatorMessage.TextInput) showPopupInput = true
+                onMessage(message)
+              },
               focusController = inputFocusController,
               fontFactor = settings.fontFactor,
               showTransliteration = settings.showTransliterationOnInput,
@@ -532,7 +528,9 @@ fun MainScreen(
             }
           }
 
-          if (isWideLayout && displayImage == null && !showOnlyOutputInReadonlyModal) {
+          if (popup != null) {
+            popup.Content(renderInputCard, renderOutputCard)
+          } else if (isWideLayout && displayImage == null) {
             Row(
               modifier = Modifier.fillMaxSize(),
               horizontalArrangement = Arrangement.spacedBy(dimens.sectionSpacing),
@@ -598,13 +596,12 @@ fun MainScreen(
                 detectedLanguageSection?.invoke()
               }
 
-              if (!showOnlyOutputInReadonlyModal && displayImage == null) {
+              if (displayImage == null) {
                 renderInputCard(
                   Modifier
                     .fillMaxWidth()
                     .layout { measurable, constraints ->
-                      val height =
-                        (constraints.maxHeight * splitFraction.floatValue).roundToInt()
+                      val height = (splitHeightPx * splitFraction.floatValue).roundToInt()
                       val placeable =
                         measurable.measure(
                           constraints.copy(minHeight = height, maxHeight = height),
@@ -619,7 +616,7 @@ fun MainScreen(
                     SplitHandle(
                       onDrag = { delta ->
                         splitFraction.floatValue =
-                          InputSplit(splitFraction.floatValue).dragged(delta / parentHeightPx).fraction
+                          InputSplit(splitFraction.floatValue).dragged(delta / splitHeightPx).fraction
                       },
                       onDragStopped = {
                         if (launchMode == LaunchMode.Normal) {
@@ -630,22 +627,7 @@ fun MainScreen(
 
                   LayoutDensity.Compact -> Spacer(modifier = Modifier.height(dimens.sectionSpacing))
                 }
-              }
-
-              // With an image the translation is shown in the image itself, so hide the output text
-              // field too (the input is already hidden above).
-              if (showOnlyOutputInReadonlyModal || displayImage == null) {
-                renderOutputCard(
-                  Modifier
-                    .fillMaxWidth()
-                    .let { m ->
-                      if (displayImage == null) {
-                        m.weight(1f, fill = true)
-                      } else {
-                        m.height(parentHeight * 0.5f)
-                      }
-                    },
-                )
+                renderOutputCard(Modifier.fillMaxWidth().weight(1f))
               }
             }
           }

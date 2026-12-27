@@ -138,7 +138,7 @@ fun TranslationField(
                 stringResource(R.string.a11y_speak_translation)
               },
           )
-        } else {
+        } else if (LocalPopupPanel.current == null) {
           ToolIconButton(
             iconRes = R.drawable.volume_up,
             contentDescription = stringResource(R.string.a11y_speak_translation),
@@ -175,7 +175,7 @@ fun TranslationField(
             active = tapMode == OutputTapMode.Dictionary,
             onClick = onToggleDictionaryMode ?: {},
           )
-        } else {
+        } else if (LocalPopupPanel.current == null) {
           ToolIconButton(
             iconRes = R.drawable.dictionary_book,
             contentDescription = stringResource(R.string.a11y_dictionary_mode_off),
@@ -201,7 +201,7 @@ fun TranslationField(
         modifier =
           Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .translationScroll(),
       ) {
         AndroidView(
           modifier = Modifier.fillMaxWidth(),

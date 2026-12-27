@@ -135,6 +135,8 @@ class TranslationSession(
 
   private val _output = MutableStateFlow<TranslatedText?>(null)
   val output: StateFlow<TranslatedText?> = _output.asStateFlow()
+  private val _translatingSelection = MutableStateFlow(false)
+  val translatingSelection: StateFlow<Boolean> = _translatingSelection.asStateFlow()
 
   private val detection = MutableStateFlow<LanguageDetection?>(null)
   val currentDetectedLanguage: StateFlow<Language?> =
@@ -226,7 +228,14 @@ class TranslationSession(
     if (initialText.isNotBlank()) {
       scope.launch {
         val start = _selection.filterIsInstance<MainSelection.Ready>().first()
-        runs.replace { translateInitialText(initialText, start) }
+        runs.replace {
+          _translatingSelection.value = true
+          try {
+            translateInitialText(initialText, start)
+          } finally {
+            _translatingSelection.value = false
+          }
+        }
       }
     }
 

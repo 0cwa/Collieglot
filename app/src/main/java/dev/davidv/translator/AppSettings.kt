@@ -59,7 +59,7 @@ data class AppSettings(
   val useExternalStorage: Boolean = false,
   val fontFactor: Float = 1.0f,
   val showTransliterationOnInput: Boolean = false,
-  val onlyShowOutputOnReadonlyModal: Boolean = false,
+  val onlyShowOutputOnReadonlyModal: Boolean = true,
   val readonlyModalOutputAlignment: ReadonlyModalOutputAlignment = ReadonlyModalOutputAlignment.MIDDLE,
   val readonlyPopupSize: ReadonlyPopupSize = ReadonlyPopupSize.DEFAULT,
   val mainInputSplit: InputSplit = InputSplit.DEFAULT,

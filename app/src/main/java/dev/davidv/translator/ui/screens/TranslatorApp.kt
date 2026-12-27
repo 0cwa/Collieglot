@@ -33,6 +33,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +43,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -50,6 +53,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -98,6 +102,7 @@ import dev.davidv.translator.ui.components.DocumentConfigureSheet
 import dev.davidv.translator.ui.components.LanguageEvent
 import dev.davidv.translator.ui.components.PopupWithAttachment
 import dev.davidv.translator.ui.components.VoiceInput
+import dev.davidv.translator.ui.components.minimumPopupHeight
 import dev.davidv.translator.ui.inputLanguage
 import dev.davidv.translator.ui.theme.TranslatorTheme
 import dev.davidv.translator.ui.theme.resolveDarkTheme
@@ -532,7 +537,7 @@ fun TranslatorApp(
       label = "heightFactor",
     )
     val widthFactor by animateFloatAsState(
-      targetValue = if (currentLaunchMode == LaunchMode.Normal) 1f else 0.9f,
+      targetValue = if (currentLaunchMode == LaunchMode.Normal) 1f else 0.94f,
       animationSpec = tween(300),
       label = "widthFactor",
     )
@@ -556,12 +561,13 @@ fun TranslatorApp(
       modifier = Modifier.fillMaxSize(),
       contentAlignment = Alignment.Center,
     ) {
-      // Click-outside-to-dismiss (invisible)
+      // Separate the popup from text in the app behind it. Tap outside to dismiss.
       if (currentLaunchMode != LaunchMode.Normal) {
         Box(
           modifier =
             Modifier
               .fillMaxSize()
+              .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.22f))
               .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -590,6 +596,7 @@ fun TranslatorApp(
                 Modifier
                   .statusBarsPadding()
                   .navigationBarsPadding()
+                  .imePadding()
                   .padding(vertical = 8.dp)
               } else {
                 Modifier
@@ -609,9 +616,7 @@ fun TranslatorApp(
           side = if (popupAlignment == Alignment.BottomCenter) AttachmentSide.Above else AttachmentSide.Below,
           attachment = {
             val popupSelection = selection
-            val popupInputHidden =
-              currentLaunchMode == LaunchMode.ReadonlyModal && settings.onlyShowOutputOnReadonlyModal && input !is MainInput.Image
-            if (currentLaunchMode != LaunchMode.Normal && !popupInputHidden && currentRoute == "main" && popupSelection is MainSelection.Ready) {
+            if (currentLaunchMode != LaunchMode.Normal && currentRoute == "main" && popupSelection is MainSelection.Ready) {
               DetectedLanguageSection(
                 detectedLanguage = currentDetectedLanguage,
                 from = popupSelection.source,
@@ -633,13 +638,14 @@ fun TranslatorApp(
           Box(
             modifier =
               Modifier
+                .heightIn(min = if (currentLaunchMode == LaunchMode.Normal) 0.dp else minimumPopupHeight(settings))
                 .fillMaxHeight(heightFactor)
                 .fillMaxWidth(widthFactor)
                 .then(
                   if (currentLaunchMode == LaunchMode.Normal) {
                     Modifier
                   } else {
-                    Modifier.clip(RoundedCornerShape(10.dp))
+                    Modifier.clip(RoundedCornerShape(24.dp))
                   },
                 ),
           ) {
@@ -702,6 +708,7 @@ fun TranslatorApp(
                       input = input.text,
                       inputTransliteration = inputTransliterated,
                       output = output,
+                      translatingSelection = translation.translatingSelection.collectAsState().value,
                       from = currentFrom,
                       inputLanguage = currentInputLanguage,
                       to = currentTo,
