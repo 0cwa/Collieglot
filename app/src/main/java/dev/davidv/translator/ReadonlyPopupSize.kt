@@ -53,7 +53,7 @@ sealed interface ReadonlyPopupSize {
     val SLIDER_RANGE = MIN_FRACTION..EXPANDED_POSITION
     const val SLIDER_STEPS = EXPANDED_STEP - MIN_STEP - 1
 
-    val DEFAULT: ReadonlyPopupSize = Fraction(0.35f)
+    val DEFAULT: ReadonlyPopupSize = Fraction(0.6f)
 
     fun fromSliderPosition(position: Float): ReadonlyPopupSize? {
       if (position.isNaN()) return null

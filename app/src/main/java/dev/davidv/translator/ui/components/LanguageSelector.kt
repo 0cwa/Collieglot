@@ -81,11 +81,12 @@ fun LanguageSelector(
   textStyle: TextStyle = MaterialTheme.typography.titleMedium,
   tonalPill: Boolean = textColor == null,
   onManageLanguages: (() -> Unit)? = null,
+  compactLabel: Boolean = false,
 ) {
   var expanded by remember { mutableStateOf(false) }
   val isRegular = AppLayout.density == LayoutDensity.Regular
   val minTouchHeight = if (isRegular) 48.dp else 32.dp
-  val pillHorizontalPadding = if (isRegular) 12.dp else 6.dp
+  val pillHorizontalPadding = if (isRegular && !compactLabel) 12.dp else 6.dp
   val resolvedTextColor = textColor ?: MaterialTheme.colorScheme.onSurface
   val chevronTint = textColor?.copy(alpha = 0.85f) ?: MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -118,18 +119,20 @@ fun LanguageSelector(
         horizontalArrangement = if (centered) Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally) else Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text(
-          modifier =
-            Modifier
-              .weight(1f, fill = false)
-              .then(if (marquee) Modifier.basicMarquee() else Modifier),
-          text = displayText,
-          textAlign = if (centered) TextAlign.Center else TextAlign.Start,
-          maxLines = 1,
-          overflow = if (marquee) TextOverflow.Clip else TextOverflow.Ellipsis,
-          style = textStyle,
-          color = resolvedTextColor,
-        )
+        val labelModifier = Modifier.weight(1f, fill = false)
+        if (compactLabel) {
+          PopupLanguageLabel(displayText, if (isAutoSource) detectedInstalled else selectedLanguage, labelModifier)
+        } else {
+          Text(
+            modifier = labelModifier.then(if (marquee) Modifier.basicMarquee() else Modifier),
+            text = displayText,
+            textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+            maxLines = 1,
+            overflow = if (marquee) TextOverflow.Clip else TextOverflow.Ellipsis,
+            style = textStyle,
+            color = resolvedTextColor,
+          )
+        }
         Icon(
           painter = painterResource(id = R.drawable.expandmore),
           contentDescription = null,

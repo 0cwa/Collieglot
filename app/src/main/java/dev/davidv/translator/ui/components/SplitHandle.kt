@@ -37,6 +37,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.davidv.translator.R
 
+internal val SplitHandleHeight = 32.dp
+
 /**
  * Drag band between the input and output cards. Compose clips hit-testing to a
  * node's reported bounds, so the band cannot overhang the cards the way a View
@@ -53,7 +55,7 @@ fun SplitHandle(
     modifier =
       modifier
         .fillMaxWidth()
-        .height(32.dp)
+        .height(SplitHandleHeight)
         .semantics { contentDescription = description }
         .draggable(
           orientation = Orientation.Vertical,

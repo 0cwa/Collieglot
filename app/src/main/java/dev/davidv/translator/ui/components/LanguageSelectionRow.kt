@@ -62,6 +62,7 @@ fun LanguageSelectionRow(
   detectedInstalled: Language? = null,
   showAutoOption: Boolean = false,
   onManageLanguages: (() -> Unit)? = null,
+  compactLabels: Boolean = false,
 ) {
   val dimens = AppLayout.dimens
   val titleStyle =
@@ -99,6 +100,7 @@ fun LanguageSelectionRow(
         showAutoOption = showAutoOption,
         onAutoSelected = { onMessage(TranslatorMessage.EnableAutoSource) },
         centered = false,
+        compactLabel = compactLabels,
         textStyle = titleStyle,
         onManageLanguages = onManageLanguages,
       )
@@ -119,6 +121,7 @@ fun LanguageSelectionRow(
             .weight(1f, fill = false)
             .widthIn(max = dimens.languageSelectorMaxWidth),
         centered = false,
+        compactLabel = compactLabels,
         textStyle = titleStyle,
         onManageLanguages = onManageLanguages,
       )

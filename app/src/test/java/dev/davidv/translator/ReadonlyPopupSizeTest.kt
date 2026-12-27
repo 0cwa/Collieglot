@@ -19,9 +19,18 @@ package dev.davidv.translator
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReadonlyPopupSizeTest {
+  @Test
+  fun defaultPrioritizesTheTranslationWithoutGoingFullScreen() {
+    val settings = AppSettings()
+    assertEquals(ReadonlyPopupSize.Fraction(0.6f), settings.readonlyPopupSize)
+    assertEquals(LaunchMode.ReadonlyModal, readonlyLaunchMode(settings.readonlyPopupSize))
+    assertTrue(settings.onlyShowOutputOnReadonlyModal)
+  }
+
   @Test
   fun previouslyStoredFractionsParseUnchanged() {
     (4..16).forEach { step ->

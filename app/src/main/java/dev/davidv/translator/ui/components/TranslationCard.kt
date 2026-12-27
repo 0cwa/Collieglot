@@ -51,6 +51,11 @@ fun TranslationCard(
   labelContent: (@Composable () -> Unit)? = null,
   body: @Composable () -> Unit,
 ) {
+  val popup = LocalPopupPanel.current
+  if (popup != null) {
+    PopupTextCard(popup, modifier, labelContent, tools, body)
+    return
+  }
   val dimens = AppLayout.dimens
   AppCard(modifier = modifier) {
     Column(
