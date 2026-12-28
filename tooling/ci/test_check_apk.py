@@ -36,6 +36,7 @@ def make_valid_manifest():
         ElementTree.SubElement(manifest, "uses-permission", {ANDROID + "name": perm})
 
     queries = ElementTree.SubElement(manifest, "queries")
+    ElementTree.SubElement(queries, "package", {ANDROID + "name": check_apk.COLLIE_PACKAGE})
     ElementTree.SubElement(queries, "package", {ANDROID + "name": check_apk.TRAILBLAZER_PACKAGE})
     for action in ("android.media.action.IMAGE_CAPTURE", "android.speech.action.RECOGNIZE_SPEECH"):
         intent = ElementTree.SubElement(queries, "intent")
@@ -144,6 +145,20 @@ class CheckApkManifestTest(unittest.TestCase):
         truncated = dict(policy, speech=policy["speech"][:-1])
         with self.assertRaisesRegex(SystemExit, "speech entries"):
             check_apk.check_speech_policy(truncated, catalog)
+
+    def test_missing_collie_or_trailblazer_query_rejected(self):
+        for missing_pkg, expected_msg in (
+            (check_apk.COLLIE_PACKAGE, "Collie package query missing"),
+            (check_apk.TRAILBLAZER_PACKAGE, "TrailBlazer package query missing"),
+        ):
+            with self.subTest(missing_pkg=missing_pkg):
+                manifest = make_valid_manifest()
+                queries = manifest.find("queries")
+                for node in list(queries.findall("package")):
+                    if node.get(ANDROID + "name") == missing_pkg:
+                        queries.remove(node)
+                with self.assertRaisesRegex(SystemExit, expected_msg):
+                    check_apk.check_manifest(manifest)
 
     def test_unlisted_exported_components_rejected(self):
         for tag in ("activity", "activity-alias", "service", "receiver", "provider"):

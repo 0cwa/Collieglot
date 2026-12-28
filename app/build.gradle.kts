@@ -21,10 +21,12 @@ val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86" to 3, "x86_64" 
 val defaultDevAbis = listOf("arm64-v8a", "x86_64")
 val hardenedProfile = providers.gradleProperty("hardenedProfile").map { it == "true" }.getOrElse(false)
 val collieglotProduction = providers.gradleProperty("collieglotProduction").map { it == "true" }.getOrElse(false)
-// Production pairs with the public TrailBlazer APK. Development requires an explicit signer.
+// Production pairs with Stable Collie and TrailBlazer Beta APKs. Development requires an explicit signer.
+val collieReleaseSigner = "f8cc0c0c052e5635c26fcd293c2b0af3e87d61ff7f2df3602a9af6e91f73c826"
 val trailBlazerReleaseSigner = "a515c03498bce8852b835544910b09ccc11a3abbed23e826e9c62c002680fe98"
+val translationClientPackage = providers.gradleProperty("collieglotTranslationClientPackage").getOrElse("")
 val translationClientSigner =
-  if (collieglotProduction) trailBlazerReleaseSigner
+  if (collieglotProduction) ""
   else providers.gradleProperty("collieglotTranslationClientSignerSha256").getOrElse("")
 fun buildConfigString(value: String) = "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 if (collieglotProduction && !hardenedProfile) {
@@ -63,8 +65,9 @@ android {
     versionCode = if (collieglotProduction) 7 else 34
     versionName = if (collieglotProduction) "0.9.0-1" else "0.9.0"
     manifestPlaceholders["collieglotAppLabel"] = if (collieglotProduction) "@string/collieglot_name" else "@string/hardened_app_name"
-    buildConfigField("String", "TRANSLATION_CLIENT_PACKAGE", buildConfigString("im.collie.app.trailblazer"))
+    buildConfigField("String", "TRANSLATION_CLIENT_PACKAGE", buildConfigString(translationClientPackage))
     buildConfigField("String", "TRANSLATION_CLIENT_SIGNER_SHA256", buildConfigString(translationClientSigner))
+    buildConfigField("String", "COLLIE_RELEASE_SIGNER_SHA256", buildConfigString(collieReleaseSigner))
     buildConfigField("String", "TRAILBLAZER_RELEASE_SIGNER_SHA256", buildConfigString(trailBlazerReleaseSigner))
     buildConfigField("boolean", "COLLIEGLOT_PRODUCTION", collieglotProduction.toString())
     buildConfigField("boolean", "HAS_ACCESSIBILITY_SERVICE", "true")
@@ -138,7 +141,7 @@ android {
       }
     }
   }
-  if (hardenedProfile && translationClientSigner.matches(Regex("[A-Fa-f0-9]{64}"))) {
+  if (hardenedProfile && (collieglotProduction || translationClientSigner.matches(Regex("[A-Fa-f0-9]{64}")))) {
     buildTypes.forEach { buildType ->
       sourceSets.getByName(buildType.name).manifest.srcFile("src/translationProvider/AndroidManifest.xml")
     }

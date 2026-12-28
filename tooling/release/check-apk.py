@@ -12,6 +12,7 @@ from zipfile import ZipFile
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = "org.collieglot.translator"
+COLLIE_PACKAGE = "im.collie.app"
 TRAILBLAZER_PACKAGE = "im.collie.app.trailblazer"
 PROVIDER_ACTIONS = [
     "org.collie.translation.ipc.v1.action.TRANSLATE",
@@ -148,6 +149,7 @@ def check_manifest(manifest, root=ROOT):
         for intent in queries.findall("intent")
         for action in intent.findall("action")
     }
+    need(COLLIE_PACKAGE in queried_packages, "Collie package query missing")
     need(TRAILBLAZER_PACKAGE in queried_packages, "TrailBlazer package query missing")
     need(
         {"android.media.action.IMAGE_CAPTURE", "android.speech.action.RECOGNIZE_SPEECH"} <= queried_actions,
