@@ -7,8 +7,13 @@ on:
         description: Full SHA of the reviewed master commit
         required: true
         type: string
+      release_tag:
+        description: Release tag (e.g. collieglot-v0.9.0-1); defaults to tag ref or app/build.gradle.kts production version
+        required: false
+        type: string
+        default: ''
       publish:
-        description: Publish the signed v0.9.0-1 draft after candidate acceptance
+        description: Publish the signed draft after candidate acceptance
         type: boolean
         default: false
       apk_sha256:
@@ -19,12 +24,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: collieglot-v0.9.0-1
+  group: collieglot-release-${{ inputs.release_tag || inputs.source_sha }}
   cancel-in-progress: false
-
-env:
-  RELEASE_TAG: collieglot-v0.9.0-1
-  APK_NAME: Collieglot-v0.9.0-1-arm64-v8a.apk
 
 jobs:
   build:
@@ -41,6 +42,10 @@ jobs:
           ref: ${{ github.sha }}
           submodules: recursive
           persist-credentials: false
+      - name: Resolve release metadata
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: bash tooling/release/resolve-release-env.sh
       - name: Prepare verified model setup fixtures
         run: python3 docs/models/verify-wire.py --fixture-dir app/src/androidTestHardened/assets/setup-wire
       - name: Build hardened APK
@@ -83,6 +88,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Resolve release metadata
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: bash tooling/release/resolve-release-env.sh
       - name: Verify and publish signed draft
         env:
           GH_TOKEN: ${{ github.token }}
