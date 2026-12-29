@@ -16,18 +16,23 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import dev.davidv.translator.R
 import dev.davidv.translator.ui.ModelSetupActivity
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -82,15 +87,28 @@ internal data class ModelDownloadRequest(
   val totalBytes: Long,
 )
 
+internal typealias ModelDownloadWork =
+  (cancelled: () -> Boolean, onProgress: (bytesRead: Long, totalBytes: Long) -> Unit) -> Unit
+
 /** Process-local single-flight coordinator for hardened foreground model downloads. */
 internal class ModelDownloadCoordinator(
   private val executor: ExecutorService = defaultDownloadExecutor(),
 ) {
+  private enum class RunPhase {
+    RESERVED,
+    QUEUED,
+    RUNNING,
+  }
+
   private class ActiveRun(
     val request: ModelDownloadRequest,
+    val customWork: ModelDownloadWork? = null,
+    val onTerminal: ((ModelDownloadState, Throwable?) -> Unit)? = null,
     val cancelled: AtomicBoolean = AtomicBoolean(false),
     val timedOut: AtomicBoolean = AtomicBoolean(false),
-    @Volatile var future: Future<*>? = null,
+    val terminalDelivered: AtomicBoolean = AtomicBoolean(false),
+    var phase: RunPhase = RunPhase.RESERVED,
+    var future: Future<*>? = null,
   )
 
   private val lock = Any()
@@ -99,6 +117,8 @@ internal class ModelDownloadCoordinator(
   private var activeRun: ActiveRun? = null
   private val mutableState = MutableStateFlow<ModelDownloadState>(ModelDownloadState.Idle)
   val state: StateFlow<ModelDownloadState> = mutableState.asStateFlow()
+  private val mutableBusy = MutableStateFlow(false)
+  val slotBusy: StateFlow<Boolean> = mutableBusy.asStateFlow()
 
   fun isActive(): Boolean = synchronized(lock) { activeRun != null && !activeRun!!.cancelled.get() }
 
@@ -110,12 +130,15 @@ internal class ModelDownloadCoordinator(
     label: String,
     packIds: List<String>,
     totalBytes: Long,
+    customWork: ModelDownloadWork? = null,
+    onTerminal: ((ModelDownloadState, Throwable?) -> Unit)? = null,
   ): ModelDownloadRequest? {
     if (packIds.isEmpty()) return null
     synchronized(lock) {
       if (activeRun != null) return null
       val request = ModelDownloadRequest(nextRequestId.incrementAndGet(), key, label, packIds.toList(), totalBytes)
-      activeRun = ActiveRun(request)
+      activeRun = ActiveRun(request = request, customWork = customWork, onTerminal = onTerminal)
+      mutableBusy.value = true
       mutableState.value =
         ModelDownloadState.Running(
           requestId = request.requestId,
@@ -129,20 +152,28 @@ internal class ModelDownloadCoordinator(
     }
   }
 
-  /** Releases a reservation if the service could not be started. */
-  fun abortReservation(requestId: Long) {
-    synchronized(lock) {
-      val run = activeRun ?: return
-      if (run.request.requestId != requestId || run.future != null) return
-      activeRun = null
-      mutableState.value = ModelDownloadState.Failed(run.request.requestId, run.request.key, run.request.label)
-    }
+  /** Releases a reservation if the service or foreground promotion could not be started. */
+  fun abortReservation(
+    requestId: Long,
+    error: Throwable? = null,
+  ) {
+    val aborted =
+      synchronized(lock) {
+        val run = activeRun ?: return
+        if (run.request.requestId != requestId || run.phase != RunPhase.RESERVED) return
+        activeRun = null
+        mutableBusy.value = false
+        val failed = ModelDownloadState.Failed(run.request.requestId, run.request.key, run.request.label)
+        mutableState.value = failed
+        run to failed
+      }
+    notifyTerminal(aborted.first, aborted.second, error)
   }
 
   /** Launches work for a reserved request (or reserves + launches directly when invoked outside startDownload). */
   fun launch(
     request: ModelDownloadRequest,
-    work: (cancelled: () -> Boolean, onProgress: (bytesRead: Long, totalBytes: Long) -> Unit) -> Unit,
+    work: ModelDownloadWork,
   ): Boolean {
     val run =
       synchronized(lock) {
@@ -150,12 +181,13 @@ internal class ModelDownloadCoordinator(
         val current = activeRun
         when {
           current != null && current.request.requestId == request.requestId -> {
-            if (current.future != null || current.cancelled.get()) return false
+            if (current.phase != RunPhase.RESERVED || current.cancelled.get()) return false
             current
           }
           current == null -> {
             val created = ActiveRun(request)
             activeRun = created
+            mutableBusy.value = true
             mutableState.value =
               ModelDownloadState.Running(
                 requestId = request.requestId,
@@ -171,62 +203,106 @@ internal class ModelDownloadCoordinator(
         }
       }
 
+    val effectiveWork = run.customWork ?: work
     val future =
       try {
-        executor.submit { executeRun(run, work) }
-      } catch (_: Throwable) {
-        synchronized(lock) {
-          if (activeRun === run) {
-            activeRun = null
-            mutableState.value = ModelDownloadState.Failed(run.request.requestId, run.request.key, run.request.label)
+        executor.submit { executeRun(run, effectiveWork) }
+      } catch (error: Throwable) {
+        val failed =
+          synchronized(lock) {
+            if (activeRun === run) {
+              activeRun = null
+              mutableBusy.value = false
+              val state = ModelDownloadState.Failed(run.request.requestId, run.request.key, run.request.label)
+              mutableState.value = state
+              state
+            } else {
+              null
+            }
           }
+        if (failed != null) {
+          notifyTerminal(run, failed, error)
         }
         return false
       }
 
-    synchronized(lock) {
-      run.future = future
-      if (run.cancelled.get()) {
-        future.cancel(true)
+    val cancelledDuringSubmit =
+      synchronized(lock) {
+        run.future = future
+        if (activeRun === run && run.phase == RunPhase.RESERVED) {
+          run.phase = RunPhase.QUEUED
+        }
+        run.cancelled.get()
       }
+    if (cancelledDuringSubmit) {
+      future.cancel(true)
+      return false
     }
     return true
   }
 
-  fun cancel(timedOut: Boolean = false): Boolean {
-    val run =
-      synchronized(lock) {
-        val current = activeRun ?: return false
-        lastCancelledRequestId = maxOf(lastCancelledRequestId, current.request.requestId)
-        if (timedOut) current.timedOut.set(true)
-        val newlyCancelled = current.cancelled.compareAndSet(false, true)
-        if (newlyCancelled || timedOut) {
-          mutableState.value =
-            ModelDownloadState.Cancelled(
-              requestId = current.request.requestId,
-              key = current.request.key,
-              label = current.request.label,
-              timedOut = current.timedOut.get(),
-            )
-        }
-        current
+  fun cancel(
+    requestId: Long? = null,
+    timedOut: Boolean = false,
+  ): Boolean {
+    var futureToCancel: Future<*>? = null
+    var releasedRun: ActiveRun? = null
+    var cancelledState: ModelDownloadState.Cancelled? = null
+    synchronized(lock) {
+      val current = activeRun ?: return false
+      if (requestId != null && current.request.requestId != requestId) return false
+      lastCancelledRequestId = maxOf(lastCancelledRequestId, current.request.requestId)
+      if (timedOut) current.timedOut.set(true)
+      val newlyCancelled = current.cancelled.compareAndSet(false, true)
+      val state =
+        ModelDownloadState.Cancelled(
+          requestId = current.request.requestId,
+          key = current.request.key,
+          label = current.request.label,
+          timedOut = current.timedOut.get(),
+        )
+      if (newlyCancelled || timedOut) {
+        mutableState.value = state
       }
-    run.future?.cancel(true)
-    if (run.future == null) {
-      synchronized(lock) {
-        if (activeRun === run && run.future == null) {
-          activeRun = null
-        }
+      futureToCancel = current.future
+      if (current.phase != RunPhase.RUNNING) {
+        activeRun = null
+        mutableBusy.value = false
+        releasedRun = current
+        cancelledState = state
       }
+    }
+    futureToCancel?.cancel(true)
+    val released = releasedRun
+    val terminal = cancelledState
+    if (released != null && terminal != null) {
+      notifyTerminal(
+        released,
+        terminal,
+        CancellationException(if (terminal.timedOut) "model download timed out" else "model download cancelled"),
+      )
     }
     return true
   }
 
   private fun executeRun(
     run: ActiveRun,
-    work: (cancelled: () -> Boolean, onProgress: (bytesRead: Long, totalBytes: Long) -> Unit) -> Unit,
+    work: ModelDownloadWork,
   ) {
+    val shouldRun =
+      synchronized(lock) {
+        if (activeRun !== run || run.cancelled.get()) {
+          false
+        } else {
+          run.phase = RunPhase.RUNNING
+          true
+        }
+      }
+    if (!shouldRun) return
+
     val isCancelled = { run.cancelled.get() || Thread.currentThread().isInterrupted }
+    var outcome: ModelDownloadState? = null
+    var failure: Throwable? = null
     try {
       work(isCancelled) { bytesRead, totalBytes ->
         synchronized(lock) {
@@ -243,49 +319,68 @@ internal class ModelDownloadCoordinator(
           }
         }
       }
-      synchronized(lock) {
-        if (activeRun === run) {
-          activeRun = null
-          mutableState.value =
-            if (run.cancelled.get()) {
-              ModelDownloadState.Cancelled(run.request.requestId, run.request.key, run.request.label, run.timedOut.get())
-            } else {
-              ModelDownloadState.Completed(run.request.requestId, run.request.key, run.request.label)
-            }
+      outcome =
+        if (run.cancelled.get()) {
+          ModelDownloadState.Cancelled(run.request.requestId, run.request.key, run.request.label, run.timedOut.get())
+        } else {
+          ModelDownloadState.Completed(run.request.requestId, run.request.key, run.request.label)
         }
-      }
-    } catch (_: CancellationException) {
-      finishCancelled(run)
-    } catch (_: InterruptedException) {
+    } catch (error: CancellationException) {
+      failure = error
+      outcome = ModelDownloadState.Cancelled(run.request.requestId, run.request.key, run.request.label, run.timedOut.get())
+    } catch (error: InterruptedException) {
       Thread.currentThread().interrupt()
-      finishCancelled(run)
-    } catch (_: Exception) {
-      synchronized(lock) {
-        if (activeRun === run) {
-          activeRun = null
-          mutableState.value =
-            if (run.cancelled.get()) {
-              ModelDownloadState.Cancelled(run.request.requestId, run.request.key, run.request.label, run.timedOut.get())
-            } else {
-              ModelDownloadState.Failed(run.request.requestId, run.request.key, run.request.label)
-            }
+      failure = CancellationException("model download interrupted").apply { initCause(error) }
+      outcome = ModelDownloadState.Cancelled(run.request.requestId, run.request.key, run.request.label, run.timedOut.get())
+    } catch (error: Exception) {
+      failure = error
+      outcome =
+        if (run.cancelled.get()) {
+          ModelDownloadState.Cancelled(run.request.requestId, run.request.key, run.request.label, run.timedOut.get())
+        } else {
+          ModelDownloadState.Failed(run.request.requestId, run.request.key, run.request.label)
         }
+    } catch (error: Throwable) {
+      failure = error
+      outcome =
+        if (run.cancelled.get()) {
+          ModelDownloadState.Cancelled(run.request.requestId, run.request.key, run.request.label, run.timedOut.get())
+        } else {
+          ModelDownloadState.Failed(run.request.requestId, run.request.key, run.request.label)
+        }
+      throw error
+    } finally {
+      val finalState =
+        outcome
+          ?: if (run.cancelled.get()) {
+            ModelDownloadState.Cancelled(run.request.requestId, run.request.key, run.request.label, run.timedOut.get())
+          } else {
+            ModelDownloadState.Failed(run.request.requestId, run.request.key, run.request.label)
+          }
+      val released =
+        synchronized(lock) {
+          if (activeRun === run) {
+            activeRun = null
+            mutableBusy.value = false
+            mutableState.value = finalState
+            true
+          } else {
+            false
+          }
+        }
+      if (released) {
+        notifyTerminal(run, finalState, failure)
       }
     }
   }
 
-  private fun finishCancelled(run: ActiveRun) {
-    synchronized(lock) {
-      if (activeRun === run) {
-        activeRun = null
-        mutableState.value =
-          ModelDownloadState.Cancelled(
-            requestId = run.request.requestId,
-            key = run.request.key,
-            label = run.request.label,
-            timedOut = run.timedOut.get(),
-          )
-      }
+  private fun notifyTerminal(
+    run: ActiveRun,
+    state: ModelDownloadState,
+    error: Throwable?,
+  ) {
+    if (run.terminalDelivered.compareAndSet(false, true)) {
+      run.onTerminal?.invoke(state, error)
     }
   }
 
@@ -297,12 +392,84 @@ internal class ModelDownloadCoordinator(
   }
 }
 
+internal suspend fun runCoordinatedDownload(
+  coordinator: ModelDownloadCoordinator,
+  key: String,
+  label: String,
+  packIds: List<String>,
+  totalBytes: Long,
+  isCancelled: () -> Boolean,
+  onProgress: (bytesRead: Long, totalBytes: Long) -> Unit,
+  startService: (ModelDownloadRequest) -> Unit,
+  work: ModelDownloadWork,
+) {
+  val completion = CompletableDeferred<Unit>()
+  val wrappedWork: ModelDownloadWork = { serviceCancelled, serviceProgress ->
+    val combinedCancelled = { serviceCancelled() || isCancelled() }
+    val combinedProgress: (Long, Long) -> Unit = { bytesRead, total ->
+      serviceProgress(bytesRead, total)
+      onProgress(bytesRead, total)
+    }
+    work(combinedCancelled, combinedProgress)
+  }
+  val onTerminal: (ModelDownloadState, Throwable?) -> Unit = { state, error ->
+    when (state) {
+      is ModelDownloadState.Completed -> completion.complete(Unit)
+      is ModelDownloadState.Cancelled -> {
+        val cancellation =
+          (error as? CancellationException)
+            ?: CancellationException(
+              if (state.timedOut) "model download timed out" else "model download cancelled",
+            )
+        completion.completeExceptionally(cancellation)
+      }
+      is ModelDownloadState.Failed -> {
+        completion.completeExceptionally(error ?: IOException("model download failed"))
+      }
+      else -> completion.completeExceptionally(error ?: IOException("unexpected download state"))
+    }
+  }
+  var request: ModelDownloadRequest? = null
+  while (request == null) {
+    currentCoroutineContext().ensureActive()
+    if (isCancelled()) throw CancellationException("model download cancelled")
+    request =
+      coordinator.reserve(
+        key = key,
+        label = label,
+        packIds = packIds,
+        totalBytes = totalBytes,
+        customWork = wrappedWork,
+        onTerminal = onTerminal,
+      )
+    if (request == null) {
+      coordinator.slotBusy.first { !it }
+    }
+  }
+  try {
+    startService(request)
+  } catch (error: Throwable) {
+    coordinator.abortReservation(request.requestId, error)
+    throw error
+  }
+  try {
+    completion.await()
+  } catch (cancel: CancellationException) {
+    coordinator.cancel(requestId = request.requestId, timedOut = false)
+    throw cancel
+  }
+}
+
 internal interface ModelDownloadServiceHost {
   fun startForeground(running: ModelDownloadState.Running?)
 
   fun updateNotification(running: ModelDownloadState.Running)
 
   fun stopForegroundAndSelf(startId: Int?)
+
+  fun stopSelfOnly(startId: Int?) {
+    stopForegroundAndSelf(startId)
+  }
 }
 
 internal sealed interface ModelDownloadCommand {
@@ -327,6 +494,7 @@ internal class ModelDownloadServiceController(
 ) {
   private var lastStartId: Int? = null
   private var foregroundActive = false
+  private val ownedRequestIds = linkedSetOf<Long>()
 
   fun onStartCommand(
     command: ModelDownloadCommand,
@@ -335,13 +503,25 @@ internal class ModelDownloadServiceController(
     lastStartId = startId
     when (command) {
       is ModelDownloadCommand.Start -> {
+        val initialRunning = coordinator.currentRunning()
+        try {
+          host.startForeground(initialRunning)
+          foregroundActive = true
+        } catch (error: RuntimeException) {
+          coordinator.abortReservation(command.request.requestId, error)
+          if (!foregroundActive && !coordinator.isActive()) {
+            host.stopSelfOnly(startId)
+          }
+          return Service.START_NOT_STICKY
+        }
         val started =
           coordinator.launch(command.request) { cancelled, onProgress ->
             runDownload(command.request.packIds, cancelled, onProgress)
           }
+        if (started) {
+          ownedRequestIds.add(command.request.requestId)
+        }
         val running = coordinator.currentRunning()
-        host.startForeground(running)
-        foregroundActive = true
         if ((!started && running == null) || !coordinator.isActive()) {
           stopForegroundIfActive(startId)
         }
@@ -352,8 +532,15 @@ internal class ModelDownloadServiceController(
       }
       ModelDownloadCommand.Invalid -> {
         if (!foregroundActive) {
-          host.startForeground(coordinator.currentRunning())
-          foregroundActive = true
+          try {
+            host.startForeground(coordinator.currentRunning())
+            foregroundActive = true
+          } catch (_: RuntimeException) {
+            if (!coordinator.isActive()) {
+              host.stopSelfOnly(startId)
+            }
+            return Service.START_NOT_STICKY
+          }
         }
         if (!coordinator.isActive()) {
           stopForegroundIfActive(startId)
@@ -368,7 +555,7 @@ internal class ModelDownloadServiceController(
       if (foregroundActive) {
         host.updateNotification(state)
       }
-    } else if (foregroundActive) {
+    } else if (foregroundActive && !coordinator.isActive()) {
       stopForegroundIfActive(lastStartId)
     }
   }
@@ -378,15 +565,17 @@ internal class ModelDownloadServiceController(
     fgsType: Int? = null,
   ) {
     lastStartId = startId
-    coordinator.cancel(timedOut = true)
+    for (requestId in ownedRequestIds) {
+      coordinator.cancel(requestId = requestId, timedOut = true)
+    }
     // Android 14+/15 requires stopping promptly on timeout regardless of queued startIds.
     foregroundActive = false
     host.stopForegroundAndSelf(null)
   }
 
   fun onDestroy() {
-    if (coordinator.isActive()) {
-      coordinator.cancel(timedOut = false)
+    for (requestId in ownedRequestIds) {
+      coordinator.cancel(requestId = requestId, timedOut = false)
     }
     foregroundActive = false
   }
@@ -426,6 +615,10 @@ class ModelDownloadService : Service() {
 
           override fun stopForegroundAndSelf(startId: Int?) {
             stopForegroundCompat()
+            if (startId != null) stopSelf(startId) else stopSelf()
+          }
+
+          override fun stopSelfOnly(startId: Int?) {
             if (startId != null) stopSelf(startId) else stopSelf()
           }
         },
@@ -607,14 +800,10 @@ class ModelDownloadService : Service() {
 
     internal fun isActive(): Boolean = coordinator.isActive()
 
-    internal fun startDownload(
+    private fun startServiceForRequest(
       context: Context,
-      key: String,
-      label: String,
-      packIds: List<String>,
-      totalBytes: Long,
-    ): Long? {
-      val request = coordinator.reserve(key, label, packIds, totalBytes) ?: return null
+      request: ModelDownloadRequest,
+    ) {
       val intent =
         Intent(context, ModelDownloadService::class.java).apply {
           action = ACTION_START
@@ -624,13 +813,47 @@ class ModelDownloadService : Service() {
           putStringArrayListExtra(EXTRA_PACK_IDS, ArrayList(request.packIds))
           putExtra(EXTRA_TOTAL_BYTES, request.totalBytes)
         }
+      ContextCompat.startForegroundService(context, intent)
+    }
+
+    internal fun startDownload(
+      context: Context,
+      key: String,
+      label: String,
+      packIds: List<String>,
+      totalBytes: Long,
+    ): Long? {
+      val request = coordinator.reserve(key, label, packIds, totalBytes) ?: return null
       try {
-        ContextCompat.startForegroundService(context, intent)
+        startServiceForRequest(context, request)
       } catch (error: RuntimeException) {
-        coordinator.abortReservation(request.requestId)
+        coordinator.abortReservation(request.requestId, error)
         throw error
       }
       return request.requestId
+    }
+
+    internal suspend fun runDownload(
+      context: Context,
+      key: String,
+      label: String,
+      packIds: List<String>,
+      totalBytes: Long,
+      isCancelled: () -> Boolean,
+      onProgress: (bytesRead: Long, totalBytes: Long) -> Unit,
+      work: ModelDownloadWork,
+    ) {
+      runCoordinatedDownload(
+        coordinator = coordinator,
+        key = key,
+        label = label,
+        packIds = packIds,
+        totalBytes = totalBytes,
+        isCancelled = isCancelled,
+        onProgress = onProgress,
+        startService = { request -> startServiceForRequest(context, request) },
+        work = work,
+      )
     }
 
     internal fun cancelDownload() {

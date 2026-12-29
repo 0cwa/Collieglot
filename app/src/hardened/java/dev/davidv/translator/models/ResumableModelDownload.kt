@@ -1,20 +1,28 @@
 // Copyright (C) 2026 Collieglot contributors. GPL-3.0-or-later.
 package dev.davidv.translator.models
 
+import android.os.Build
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import java.io.Closeable
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.CancellationException
 
 private val CONTENT_RANGE_PATTERN = Regex("^bytes (\\d+)-(\\d+)/(\\d+)$")
 private val SHA256_HEX_PATTERN = Regex("^[0-9a-f]{64}$")
 private val STAGING_ENTRY_PATTERN = Regex("^wire-([0-9a-f]{64})\\.(part|meta)$")
+private val STAGING_TEMP_PATTERN = Regex("^\\.wire-([0-9a-f]{64})\\.meta(?:\\.[0-9a-f-]{36})?\\.tmp$")
 private val DIGITS_PATTERN = Regex("^\\d+$")
 private const val MAX_META_FILE_BYTES = 4096L
 private const val STREAM_BUFFER_BYTES = 65536
+private const val PRIVATE_FILE_MODE = 0x180
 
 internal data class ContentRange(
   val start: Long,
@@ -117,6 +125,11 @@ internal object ResumableWireDownloader {
     for (entry in children) {
       val match = STAGING_ENTRY_PATTERN.matchEntire(entry.name)
       if (match != null && match.groupValues[1] !in allowedWireHashes) {
+        deletePrivateTree(entry)
+        continue
+      }
+      val tempMatch = STAGING_TEMP_PATTERN.matchEntire(entry.name)
+      if (tempMatch != null && tempMatch.groupValues[1] !in allowedWireHashes) {
         deletePrivateTree(entry)
       }
     }
@@ -407,32 +420,95 @@ internal object ResumableWireDownloader {
     return url?.takeIf { it.isNotEmpty() }?.let { DownloadValidator(it, etag, lastModified) }
   }
 
-  private fun writeValidator(
+  internal fun writeValidator(
     metaFile: File,
     validator: DownloadValidator,
   ) {
+    val parent = metaFile.parentFile ?: throw IOException("missing staging directory")
+    if (!parent.isDirectory || parent.absoluteFile != parent.canonicalFile) {
+      throw IOException("unsafe download staging directory")
+    }
+    ensureRegularOrMissing(metaFile)
     val lines =
       buildList {
         add("url=${validator.url}")
         sanitizeStrongEtag(validator.etag)?.let { add("etag=$it") }
         sanitizeLastModified(validator.lastModified)?.let { add("last-modified=$it") }
       }
-    val temp = File(metaFile.parentFile, ".${metaFile.name}.tmp")
+    val payload = lines.joinToString("\n").toByteArray(Charsets.UTF_8)
+    val temp = File(parent, ".${metaFile.name}.${UUID.randomUUID()}.tmp")
+    var moved = false
     try {
-      temp.outputStream().use { out ->
-        out.write(lines.joinToString("\n").toByteArray(Charsets.UTF_8))
-        out.fd.sync()
-      }
-      if (!temp.renameTo(metaFile)) {
-        metaFile.outputStream().use { out ->
-          out.write(lines.joinToString("\n").toByteArray(Charsets.UTF_8))
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        writeExclusiveAndroid(temp, payload)
+        try {
+          Os.rename(temp.absolutePath, metaFile.absolutePath)
+        } catch (error: ErrnoException) {
+          throw IOException("cannot replace staging metadata", error)
+        }
+      } else {
+        if (!temp.createNewFile()) {
+          throw IOException("cannot create staging metadata temp file")
+        }
+        if (!temp.isFile || temp.absoluteFile != temp.canonicalFile) {
+          throw IOException("unsafe staging metadata temp file")
+        }
+        FileOutputStream(temp).use { out ->
+          out.write(payload)
           out.fd.sync()
         }
-        temp.delete()
+        if (!temp.renameTo(metaFile)) {
+          throw IOException("cannot replace staging metadata")
+        }
+      }
+      moved = true
+    } catch (error: Throwable) {
+      if (!moved && temp.exists() && !temp.delete()) {
+        error.addSuppressed(IOException("cannot remove staging metadata temp file"))
+      }
+      throw error
+    }
+  }
+
+  private fun writeExclusiveAndroid(
+    temp: File,
+    payload: ByteArray,
+  ) {
+    val fd =
+      try {
+        Os.open(
+          temp.absolutePath,
+          OsConstants.O_WRONLY or OsConstants.O_CREAT or OsConstants.O_EXCL or OsConstants.O_NOFOLLOW or O_CLOEXEC_COMPAT,
+          PRIVATE_FILE_MODE,
+        )
+      } catch (error: ErrnoException) {
+        throw IOException("cannot create staging metadata temp file", error)
+      }
+    var failure: Throwable? = null
+    try {
+      val stat =
+        try {
+          Os.fstat(fd)
+        } catch (error: ErrnoException) {
+          throw IOException("cannot stat staging metadata temp file", error)
+        }
+      if (!OsConstants.S_ISREG(stat.st_mode)) {
+        throw IOException("unsafe staging metadata temp file")
+      }
+      FileOutputStream(fd).use { out ->
+        out.write(payload)
+        fd.sync()
       }
     } catch (error: Throwable) {
-      temp.delete()
+      failure = error
       throw error
+    } finally {
+      try {
+        Os.close(fd)
+      } catch (error: ErrnoException) {
+        val closeError = IOException("cannot close staging metadata temp file", error)
+        if (failure != null) failure.addSuppressed(closeError) else throw closeError
+      }
     }
   }
 }

@@ -149,6 +149,8 @@ internal class VerifiedSpeechFiles(
 
   @Volatile private var quarantinePrepared = false
 
+  fun wireSizeBytes(packId: String): Long? = policy.resolveSpeech(packId)?.wire?.length
+
   fun isSpeechTask(
     packId: String,
     installPath: String,
@@ -239,27 +241,37 @@ internal class VerifiedSpeechFiles(
       if (isVerifiedBacking(backing, asset)) {
         fs.linkOrCopy(backing, dst, asset.installed)
         recordVerified(asset.installPath, dst)
+        cleanStagedBestEffort(asset.wire.sha256)
         onProgress(asset.wire.length, asset.wire.length)
         return
       }
     }
 
-    val requiredSpace = checkedSpeechAdd(asset.wire.length, asset.installed.length)
-    val margin = maxOf(16L * 1024 * 1024, requiredSpace / 5 + if (requiredSpace % 5 == 0L) 0 else 1)
+    preparePrivateDirs()
+    val source = sourceFactory(isCancelled)
+    val remainingWireBytes =
+      if (source is ResumableModelSource) {
+        val allowedHashes = policy.approvedSpeech().map { it.wire.sha256 }.toSet()
+        ResumableWireDownloader.prepareStagingRoot(downloadStagingDir, allowedHashes)
+        val existingPartialBytes = ResumableWireDownloader.existingValidBytes(downloadStagingDir, asset.wire, asset.url)
+        (asset.wire.length - existingPartialBytes).coerceAtLeast(0L)
+      } else {
+        asset.wire.length
+      }
+    val totalSpace = checkedSpeechAdd(asset.wire.length, asset.installed.length)
+    val requiredSpace = checkedSpeechAdd(remainingWireBytes, asset.installed.length)
+    val margin = maxOf(16L * 1024 * 1024, totalSpace / 5 + if (totalSpace % 5 == 0L) 0 else 1)
     if (usableSpace(privateRoot) < checkedSpeechAdd(requiredSpace, margin)) {
       throw IOException("Insufficient private storage for speech asset ${asset.id}")
     }
 
-    preparePrivateDirs()
     val stage = File(quarantineDir, "speech-${UUID.randomUUID()}")
     if (!stage.mkdir()) throw IOException("Cannot create speech quarantine directory")
     try {
       val deadline = now() + deadlineMillis(asset.wire.length) * 1_000_000L
       val installedFile = File(stage, "installed")
-      val source = sourceFactory(isCancelled)
+      var stagedToCleanup: StagedWireFile? = null
       if (source is ResumableModelSource) {
-        val allowedHashes = policy.approvedSpeech().map { it.wire.sha256 }.toSet()
-        ResumableWireDownloader.prepareStagingRoot(downloadStagingDir, allowedHashes)
         val staged =
           ResumableWireDownloader.downloadToVerifiedStaging(
             stagingRoot = downloadStagingDir,
@@ -279,7 +291,7 @@ internal class VerifiedSpeechFiles(
             }
           }
         }
-        staged.deleteStaging()
+        stagedToCleanup = staged
       } else {
         val wireFile = File(stage, "wire")
         source.open(asset, deadline).use { input ->
@@ -300,11 +312,21 @@ internal class VerifiedSpeechFiles(
         }
         if (!wireFile.delete()) throw IOException("Cannot remove verified speech wire file")
       }
+      if (isCancelled() || Thread.currentThread().isInterrupted) {
+        throw CancellationException("speech asset acquisition cancelled")
+      }
       synchronized(lock) {
         ensureSpeechDir(verifiedDir)
         fs.atomicMove(installedFile, backing)
         fs.linkOrCopy(backing, dst, asset.installed)
         recordVerified(asset.installPath, dst)
+      }
+      if (stagedToCleanup != null) {
+        try {
+          stagedToCleanup.deleteStaging()
+        } catch (error: IOException) {
+          onSyncWarning("Failed to clean up speech staging for ${asset.id}", error)
+        }
       }
       onProgress(asset.wire.length, asset.wire.length)
     } finally {
@@ -503,6 +525,18 @@ internal class VerifiedSpeechFiles(
   private fun requirePrivateBaseDir(baseDir: File) {
     if (!isPrivateBaseDir(baseDir)) {
       throw IOException("Offline speech recognition requires private app storage")
+    }
+  }
+
+  private fun cleanStagedBestEffort(wireSha256: String) {
+    if (!downloadStagingDir.isDirectory || downloadStagingDir.absoluteFile != downloadStagingDir.canonicalFile) return
+    val part = File(downloadStagingDir, "wire-$wireSha256.part")
+    val meta = File(downloadStagingDir, "wire-$wireSha256.meta")
+    try {
+      if (part.exists() && part.absoluteFile == part.canonicalFile) part.delete()
+      if (meta.exists() && meta.absoluteFile == meta.canonicalFile) meta.delete()
+    } catch (error: IOException) {
+      onSyncWarning("Failed to clean leftover speech staging for $wireSha256", error)
     }
   }
 

@@ -25,6 +25,7 @@ internal enum class ModelRepresentation { WIRE, INSTALLED_LEGACY }
 internal class QuarantinedPack internal constructor(
   val directory: File,
   val pack: ModelPack,
+  private val stagedFiles: List<StagedWireFile> = emptyList(),
   private val remove: (File) -> Boolean = {
     deletePrivateTree(it)
     true
@@ -37,11 +38,27 @@ internal class QuarantinedPack internal constructor(
   }
 
   private var closed = false
+  private var stagingReleased = false
 
   @Synchronized internal fun moveTo(destination: File) {
     check(!closed) { "quarantine already consumed" }
     if (destination.exists() || !directory.renameTo(destination)) throw IOException("cannot transfer quarantine")
     closed = true
+  }
+
+  /** Releases resumable wire staging only after activation durably publishes the pack. */
+  @Synchronized internal fun releaseStagedWireFiles() {
+    if (stagingReleased) return
+    var failure: Throwable? = null
+    for (staged in stagedFiles) {
+      try {
+        staged.deleteStaging()
+      } catch (error: Throwable) {
+        if (failure == null) failure = error else failure.addSuppressed(error)
+      }
+    }
+    stagingReleased = true
+    if (failure != null) throw failure
   }
 
   @Synchronized override fun close() {
@@ -154,8 +171,7 @@ internal class ModelQuarantine(
         if (!wire.delete()) throw IOException("cannot remove verified wire")
       }
       checkCancelled()
-      stagedFiles.forEach { it.deleteStaging() }
-      return QuarantinedPack(marker, pack)
+      return QuarantinedPack(marker, pack, stagedFiles = stagedFiles.toList())
     } catch (failure: Throwable) {
       try {
         if (!remove(marker)) throw IOException("cannot remove failed quarantine")

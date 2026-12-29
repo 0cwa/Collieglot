@@ -269,6 +269,59 @@ private class AndroidVerifiedStoreBackend(
   }
 }
 
+internal fun interface VerifiedDownloadRunner {
+  suspend fun run(
+    key: String,
+    label: String,
+    packIds: List<String>,
+    totalBytes: Long,
+    isCancelled: () -> Boolean,
+    onProgress: (bytesRead: Long, totalBytes: Long) -> Unit,
+    work: ModelDownloadWork,
+  )
+}
+
+private object DirectVerifiedDownloadRunner : VerifiedDownloadRunner {
+  override suspend fun run(
+    key: String,
+    label: String,
+    packIds: List<String>,
+    totalBytes: Long,
+    isCancelled: () -> Boolean,
+    onProgress: (bytesRead: Long, totalBytes: Long) -> Unit,
+    work: ModelDownloadWork,
+  ) {
+    withContext(Dispatchers.IO) {
+      work(isCancelled, onProgress)
+    }
+  }
+}
+
+private class ModelDownloadServiceRunner(
+  private val context: Context,
+) : VerifiedDownloadRunner {
+  override suspend fun run(
+    key: String,
+    label: String,
+    packIds: List<String>,
+    totalBytes: Long,
+    isCancelled: () -> Boolean,
+    onProgress: (bytesRead: Long, totalBytes: Long) -> Unit,
+    work: ModelDownloadWork,
+  ) {
+    ModelDownloadService.runDownload(
+      context = context,
+      key = key,
+      label = label,
+      packIds = packIds,
+      totalBytes = totalBytes,
+      isCancelled = isCancelled,
+      onProgress = onProgress,
+      work = work,
+    )
+  }
+}
+
 /**
  * Unifies the verified [ModelGenerationStore] in `noBackupFilesDir` with [CatalogRepository]'s
  * `filesDir` layout using POSIX hardlinks (zero duplicate disk space) and atomic projection/removal.
@@ -279,6 +332,7 @@ internal class VerifiedCatalogBridge(
   private val linker: VerifiedFileLinker = AndroidVerifiedFileLinker,
   private val onSyncWarning: (String, Throwable) -> Unit = { _, _ -> },
   private val speechFiles: VerifiedSpeechFiles? = null,
+  private val downloadRunner: VerifiedDownloadRunner = DirectVerifiedDownloadRunner,
 ) : VerifiedTranslationHook {
   private val installMutex = Mutex()
   private val syncLock = Any()
@@ -341,10 +395,17 @@ internal class VerifiedCatalogBridge(
       resolveApprovedPack(fromCode, toCode)
         ?: throw IllegalArgumentException("Unapproved translation direction $fromCode->$toCode")
     installMutex.withLock {
-      withContext(Dispatchers.IO) {
-        backend.downloadAndActivate(pack, isCancelled, onProgress)
+      downloadRunner.run(
+        key = pack.id,
+        label = "${pack.source} → ${pack.target}",
+        packIds = listOf(pack.id),
+        totalBytes = pack.assets.sumOf { it.wire.length },
+        isCancelled = isCancelled,
+        onProgress = onProgress,
+      ) { cancelled, reportProgress ->
+        backend.downloadAndActivate(pack, cancelled, reportProgress)
         synchronized(syncLock) {
-          backend.withVerifiedLease(pack, isCancelled) { roleFile ->
+          backend.withVerifiedLease(pack, cancelled) { roleFile ->
             projectPack(pack, roleFile, installPathsByRole, baseDir)
           }
         }
@@ -387,8 +448,18 @@ internal class VerifiedCatalogBridge(
     onProgress: (bytesRead: Long, totalBytes: Long) -> Unit,
   ) {
     val speech = speechFiles ?: throw IOException("Verified speech store is not configured")
-    withContext(Dispatchers.IO) {
-      speech.install(packId, installPath, baseDir, isCancelled, onProgress)
+    val totalBytes = speech.wireSizeBytes(packId) ?: 0L
+    installMutex.withLock {
+      downloadRunner.run(
+        key = packId,
+        label = packId,
+        packIds = listOf(packId),
+        totalBytes = totalBytes,
+        isCancelled = isCancelled,
+        onProgress = onProgress,
+      ) { cancelled, reportProgress ->
+        speech.install(packId, installPath, baseDir, cancelled, reportProgress)
+      }
     }
   }
 
@@ -521,6 +592,7 @@ internal class VerifiedCatalogBridge(
             policy = models.modelPolicy(),
             onSyncWarning = { msg, err -> Log.w(TAG, msg, err) },
           ),
+        downloadRunner = ModelDownloadServiceRunner(context.applicationContext),
       )
     }
   }

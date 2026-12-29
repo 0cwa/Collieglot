@@ -242,10 +242,14 @@ class ResumableModelDownloadTest {
           }
         })
 
+      val storeDir = File(root, "store")
       ModelQuarantine(quarantineDir, usableSpace = { Long.MAX_VALUE }, stagingRoot = stagingDir)
         .acquire(policy, packId, source)
         .use { stage ->
           assertArrayEquals(payload, stage.file("model").readBytes())
+          // Staged wire remains until activation succeeds (S2).
+          assertTrue(partFile.exists())
+          ModelGenerationStore.activate(storeDir, stage, policy, "a".repeat(64), stage.pack.engine)
         }
 
       assertTrue(sawRangeRequest)
@@ -677,6 +681,380 @@ class ResumableModelDownloadTest {
         )
       speech.install("support-asr-silero-vad", "bin/asr/silero_vad.onnx", filesDir, { false }) { _, _ -> }
       assertTrue(sawRange)
+      assertArrayEquals(vadRaw, File(filesDir, "bin/asr/silero_vad.onnx").readBytes())
+      assertFalse(File(speechStaging, "wire-$sha.part").exists())
+    } finally {
+      root.deleteRecursively()
+    }
+  }
+
+  @Test fun metadataWriterUsesUniqueExclusiveTempFileAndIgnoresPredictableTmpSymlink() {
+    val root = Files.createTempDirectory("resumable-meta-symlink").toFile()
+    val stagingDir = File(root, "staging").apply { mkdirs() }
+    val outside = File(root, "outside.txt").apply { writeText("do-not-truncate") }
+    val sha = "b".repeat(64)
+    val metaFile = File(stagingDir, "wire-$sha.meta")
+    val predictableTmp = File(stagingDir, ".${metaFile.name}.tmp")
+
+    try {
+      Files.createSymbolicLink(predictableTmp.toPath(), outside.toPath())
+      ResumableWireDownloader.writeValidator(
+        metaFile,
+        DownloadValidator("https://storage.googleapis.com/model.gz", "\"etag-1\"", null),
+      )
+
+      assertEquals("do-not-truncate", outside.readText())
+      assertTrue(metaFile.isFile)
+      assertTrue(metaFile.readText().contains("etag=\"etag-1\""))
+      assertEquals(
+        listOf(predictableTmp.name, metaFile.name).sorted(),
+        stagingDir.list().orEmpty().sorted(),
+      )
+    } finally {
+      root.deleteRecursively()
+    }
+  }
+
+  @Test fun metadataWriterFailsClosedWithoutDirectFallbackAndCleansTempFile() {
+    val root = Files.createTempDirectory("resumable-meta-fail").toFile()
+    val stagingDir = File(root, "staging").apply { mkdirs() }
+    val sha = "c".repeat(64)
+    val metaAsDir = File(stagingDir, "wire-$sha.meta").apply { mkdirs() }
+
+    try {
+      val error =
+        runCatching {
+          ResumableWireDownloader.writeValidator(
+            metaAsDir,
+            DownloadValidator("https://storage.googleapis.com/model.gz", "\"etag-2\"", null),
+          )
+        }.exceptionOrNull()
+      assertTrue(error is IOException)
+      assertTrue(metaAsDir.isDirectory)
+      assertEquals(listOf(metaAsDir.name), stagingDir.list().orEmpty().toList())
+    } finally {
+      root.deleteRecursively()
+    }
+  }
+
+  @Test fun stagedWireBytesSurviveActivationCancellationAndReuseWithoutRedownload() {
+    val root = Files.createTempDirectory("resumable-activate-retry").toFile()
+    val quarantineDir = File(root, "quarantine")
+    val stagingDir = File(root, "staging")
+    val storeDir = File(root, "store")
+    val payload = "activation-retry-payload".repeat(400).toByteArray()
+    val wire = fixture.gzip(payload)
+    val policy = fixture.policy(wire, payload)
+    val packId = "mozilla-base-memory-es-en"
+    val firstAssetHash = policy.resolve(packId).assets.first().wire.sha256
+    val partFile = File(stagingDir, "wire-$firstAssetHash.part")
+    val metaFile = File(stagingDir, "wire-$firstAssetHash.meta")
+    var networkCalls = 0
+
+    try {
+      val initialSource =
+        HttpsModelSource(connect = { uri ->
+          networkCalls++
+          RecordingHttpsConnection(uri.toURL()) {
+            MockHttpResponse(
+              code = 200,
+              headers = mapOf("ETag" to "\"etag-act\"", "Content-Length" to wire.size.toString()),
+              streamFactory = { ByteArrayInputStream(wire) },
+            )
+          }
+        })
+
+      // First attempt downloads and verifies, then activation is cancelled before commit.
+      val activationError =
+        runCatching {
+          ModelQuarantine(quarantineDir, usableSpace = { Long.MAX_VALUE }, stagingRoot = stagingDir)
+            .acquire(policy, packId, initialSource)
+            .use { stage ->
+              assertTrue(partFile.isFile)
+              ModelGenerationStore.activate(
+                storeDir,
+                stage,
+                policy,
+                "a".repeat(64),
+                stage.pack.engine,
+                cancelled = { true },
+              )
+            }
+        }.exceptionOrNull()
+      assertTrue(activationError is java.util.concurrent.CancellationException)
+      assertNull(ModelGenerationStore.selection(storeDir))
+      assertTrue(partFile.isFile)
+      assertTrue(metaFile.isFile)
+      assertTrue(networkCalls > 0)
+
+      // Retry with a source that fails if any network call is attempted.
+      val callsBeforeRetry = networkCalls
+      val forbiddenSource =
+        HttpsModelSource(connect = { _ ->
+          networkCalls++
+          throw AssertionError("expected retry to reuse complete staged wire without network calls")
+        })
+      ModelQuarantine(quarantineDir, usableSpace = { Long.MAX_VALUE }, stagingRoot = stagingDir)
+        .acquire(policy, packId, forbiddenSource)
+        .use { stage ->
+          ModelGenerationStore.activate(storeDir, stage, policy, "a".repeat(64), stage.pack.engine)
+        }
+
+      assertEquals(callsBeforeRetry, networkCalls)
+      assertNotNull(ModelGenerationStore.selection(storeDir))
+      assertFalse(partFile.exists())
+      assertFalse(metaFile.exists())
+    } finally {
+      root.deleteRecursively()
+    }
+  }
+
+  @Test fun speechStagedWireBytesSurviveAtomicMoveFailureAndReuseWithoutRedownload() {
+    val root = Files.createTempDirectory("resumable-speech-promote-retry").toFile()
+    val privateRoot = File(root, "no_backup").apply { mkdirs() }
+    val filesDir = File(root, "files").apply { mkdirs() }
+    val vadRaw = "speech-promote-retry".repeat(300).toByteArray()
+    val vadWire = fixture.gzip(vadRaw)
+    val sha =
+      java.security.MessageDigest.getInstance("SHA-256").digest(vadWire)
+        .joinToString("") { "%02x".format(it.toInt() and 255) }
+    val installedSha =
+      java.security.MessageDigest.getInstance("SHA-256").digest(vadRaw)
+        .joinToString("") { "%02x".format(it.toInt() and 255) }
+    val policy =
+      ModelPolicy.parseBundled(
+        """
+        {
+          "version": 1,
+          "packs": [],
+          "speech": [
+            {
+              "id": "support-asr-silero-vad",
+              "role": "vad",
+              "installPath": "bin/asr/silero_vad.onnx",
+              "encoding": "gzip",
+              "url": "https://offline-translator.davidv.dev/support/1/silero_vad.onnx.gz",
+              "wire": { "sha256": "$sha", "length": ${vadWire.size} },
+              "installed": { "sha256": "$installedSha", "length": ${vadRaw.size} },
+              "license": "MIT",
+              "provenance": "dkaraush-tinyasr-39021c5"
+            }
+          ]
+        }
+        """.trimIndent(),
+      )
+
+    var failMove = true
+    var networkCalls = 0
+    val httpsSource =
+      HttpsModelSource(
+        isApprovedOrigin = ::approvedSpeechUrl,
+        connect = { uri ->
+          networkCalls++
+          RecordingHttpsConnection(uri.toURL()) {
+            MockHttpResponse(
+              code = 200,
+              headers = mapOf("Content-Length" to vadWire.size.toString()),
+              streamFactory = { ByteArrayInputStream(vadWire) },
+            )
+          }
+        },
+      )
+    val resumableSpeechSource =
+      object : SpeechByteSource, ResumableModelSource by httpsSource {
+        override fun open(
+          asset: SpeechAsset,
+          deadlineNanos: Long,
+        ): InputStream = httpsSource.openUrl(asset.url, deadlineNanos)
+      }
+    val flakyFs =
+      object : SpeechFs {
+        override fun isRegularFile(file: File): Boolean = file.isFile
+
+        override fun isRealDirectory(file: File): Boolean = file.isDirectory
+
+        override fun stamp(file: File): VerifiedFileStamp? = if (file.isFile) VerifiedFileStamp(1L, 1L, file.length(), 0L, 0L) else null
+
+        override fun sameUnderlyingFile(
+          src: File,
+          dst: File,
+        ): Boolean = false
+
+        override fun linkOrCopy(
+          src: File,
+          dst: File,
+          expected: ModelCommitment,
+        ): Boolean {
+          dst.parentFile?.mkdirs()
+          src.copyTo(dst, overwrite = true)
+          return true
+        }
+
+        override fun atomicMove(
+          src: File,
+          dst: File,
+        ) {
+          if (failMove) throw IOException("simulated atomic move failure")
+          dst.parentFile?.mkdirs()
+          if (dst.exists()) dst.delete()
+          if (!src.renameTo(dst)) throw IOException("rename failed")
+        }
+      }
+
+    try {
+      val speech =
+        VerifiedSpeechFiles(
+          privateRoot = privateRoot,
+          privateFilesDir = filesDir,
+          policy = policy,
+          fs = flakyFs,
+          sourceFactory = { resumableSpeechSource },
+          usableSpace = { Long.MAX_VALUE / 4 },
+        )
+      val partFile = File(privateRoot, "speech-download-staging/wire-$sha.part")
+      val firstError =
+        runCatching {
+          speech.install("support-asr-silero-vad", "bin/asr/silero_vad.onnx", filesDir, { false }) { _, _ -> }
+        }.exceptionOrNull()
+      assertTrue(firstError is IOException)
+      assertEquals(1, networkCalls)
+      assertTrue(partFile.isFile)
+
+      // Retry succeeds from verified staged wire with zero additional network requests, then cleans staging.
+      failMove = false
+      speech.install("support-asr-silero-vad", "bin/asr/silero_vad.onnx", filesDir, { false }) { _, _ -> }
+      assertEquals(1, networkCalls)
+      assertArrayEquals(vadRaw, File(filesDir, "bin/asr/silero_vad.onnx").readBytes())
+      assertFalse(partFile.exists())
+    } finally {
+      root.deleteRecursively()
+    }
+  }
+
+  @Test fun speechStorageCheckAccountsForExistingPartialBytesOnRetry() {
+    val root = Files.createTempDirectory("resumable-speech-budget").toFile()
+    val privateRoot = File(root, "no_backup").apply { mkdirs() }
+    val filesDir = File(root, "files").apply { mkdirs() }
+    val vadRaw = ByteArray(120_000) { ((it * 31 + 7) % 251).toByte() }
+    val vadWire = fixture.gzip(vadRaw)
+    val sha =
+      java.security.MessageDigest.getInstance("SHA-256").digest(vadWire)
+        .joinToString("") { "%02x".format(it.toInt() and 255) }
+    val installedSha =
+      java.security.MessageDigest.getInstance("SHA-256").digest(vadRaw)
+        .joinToString("") { "%02x".format(it.toInt() and 255) }
+    val policy =
+      ModelPolicy.parseBundled(
+        """
+        {
+          "version": 1,
+          "packs": [],
+          "speech": [
+            {
+              "id": "support-asr-silero-vad",
+              "role": "vad",
+              "installPath": "bin/asr/silero_vad.onnx",
+              "encoding": "gzip",
+              "url": "https://offline-translator.davidv.dev/support/1/silero_vad.onnx.gz",
+              "wire": { "sha256": "$sha", "length": ${vadWire.size} },
+              "installed": { "sha256": "$installedSha", "length": ${vadRaw.size} },
+              "license": "MIT",
+              "provenance": "dkaraush-tinyasr-39021c5"
+            }
+          ]
+        }
+        """.trimIndent(),
+      )
+
+    val partialLen = (vadWire.size * 3) / 4
+    val remainingWire = vadWire.size.toLong() - partialLen.toLong()
+    val total = vadWire.size.toLong() + vadRaw.size.toLong()
+    val margin = maxOf(16L * 1024 * 1024, total / 5 + if (total % 5 == 0L) 0 else 1)
+    // Tight budget: enough for remainingWire + installed + margin, NOT enough for full wire + installed + margin.
+    val tightUsableSpace = remainingWire + vadRaw.size.toLong() + margin
+    assertTrue(tightUsableSpace < total + margin)
+
+    val httpsSource =
+      HttpsModelSource(
+        isApprovedOrigin = ::approvedSpeechUrl,
+        connect = { uri ->
+          RecordingHttpsConnection(uri.toURL()) { headers ->
+            assertEquals("bytes=$partialLen-", headers["Range"])
+            val tail = vadWire.copyOfRange(partialLen, vadWire.size)
+            MockHttpResponse(
+              code = 206,
+              headers =
+                mapOf(
+                  "Content-Range" to "bytes $partialLen-${vadWire.size - 1}/${vadWire.size}",
+                  "Content-Length" to tail.size.toString(),
+                ),
+              streamFactory = { ByteArrayInputStream(tail) },
+            )
+          }
+        },
+      )
+    val resumableSpeechSource =
+      object : SpeechByteSource, ResumableModelSource by httpsSource {
+        override fun open(
+          asset: SpeechAsset,
+          deadlineNanos: Long,
+        ): InputStream = httpsSource.openUrl(asset.url, deadlineNanos)
+      }
+    val jvmFs =
+      object : SpeechFs {
+        override fun isRegularFile(file: File): Boolean = file.isFile
+
+        override fun isRealDirectory(file: File): Boolean = file.isDirectory
+
+        override fun stamp(file: File): VerifiedFileStamp? = if (file.isFile) VerifiedFileStamp(1L, 1L, file.length(), 0L, 0L) else null
+
+        override fun sameUnderlyingFile(
+          src: File,
+          dst: File,
+        ): Boolean = false
+
+        override fun linkOrCopy(
+          src: File,
+          dst: File,
+          expected: ModelCommitment,
+        ): Boolean {
+          dst.parentFile?.mkdirs()
+          src.copyTo(dst, overwrite = true)
+          return true
+        }
+
+        override fun atomicMove(
+          src: File,
+          dst: File,
+        ) {
+          dst.parentFile?.mkdirs()
+          if (dst.exists()) dst.delete()
+          if (!src.renameTo(dst)) throw IOException("rename failed")
+        }
+      }
+
+    try {
+      val speech =
+        VerifiedSpeechFiles(
+          privateRoot = privateRoot,
+          privateFilesDir = filesDir,
+          policy = policy,
+          fs = jvmFs,
+          sourceFactory = { resumableSpeechSource },
+          usableSpace = { tightUsableSpace },
+        )
+
+      // Without partial staged bytes, tight budget is rejected.
+      val withoutPartialError =
+        runCatching {
+          speech.install("support-asr-silero-vad", "bin/asr/silero_vad.onnx", filesDir, { false }) { _, _ -> }
+        }.exceptionOrNull()
+      assertTrue(withoutPartialError is IOException)
+
+      // With partial staged bytes already occupying disk, retry succeeds under the same tight budget.
+      val speechStaging = File(privateRoot, "speech-download-staging").apply { mkdirs() }
+      File(speechStaging, "wire-$sha.part").writeBytes(vadWire.copyOfRange(0, partialLen))
+      speech.install("support-asr-silero-vad", "bin/asr/silero_vad.onnx", filesDir, { false }) { _, _ -> }
       assertArrayEquals(vadRaw, File(filesDir, "bin/asr/silero_vad.onnx").readBytes())
       assertFalse(File(speechStaging, "wire-$sha.part").exists())
     } finally {

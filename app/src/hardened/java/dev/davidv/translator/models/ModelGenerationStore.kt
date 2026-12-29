@@ -93,6 +93,17 @@ internal object ModelGenerationStore {
     }
   }
 
+  private fun releaseStagedAfterCommit(
+    root: File,
+    stage: QuarantinedPack,
+  ) {
+    try {
+      stage.releaseStagedWireFiles()
+    } catch (error: IOException) {
+      cleanupErrors[root.absolutePath] = error
+    }
+  }
+
   internal class Lease internal constructor(
     val pack: ModelPack,
     private val directory: File,
@@ -152,6 +163,7 @@ internal object ModelGenerationStore {
         }
       publishRecord(root, listOf(pack.id, id, policyDigest), retained, cancelled, commit)
       collectAfterCommit(root)
+      releaseStagedAfterCommit(root, stage)
     } catch (error: Throwable) {
       failure = error
       try {
