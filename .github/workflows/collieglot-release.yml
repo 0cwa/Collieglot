@@ -25,7 +25,8 @@ permissions:
 
 concurrency:
   group: collieglot-release
-  cancel-in-progress: false
+  # Queue pending release dispatches (e.g. publish waiting behind build) instead of replacing them.
+  queue: max
 
 jobs:
   build:

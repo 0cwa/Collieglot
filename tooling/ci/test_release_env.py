@@ -2,12 +2,14 @@
 
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "tooling/release/resolve-release-env.sh"
+RELEASE_WORKFLOW = ROOT / ".github/workflows/collieglot-release.yml"
 
 
 class ResolveReleaseEnvTest(unittest.TestCase):
@@ -70,6 +72,16 @@ class ResolveReleaseEnvTest(unittest.TestCase):
                 res = self.run_resolve(input_tag=bad)
                 self.assertNotEqual(res.returncode, 0)
                 self.assertEqual(res.stdout, "")
+
+    def test_release_workflow_queues_pending_runs_serially(self):
+        workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        header = workflow.split("\njobs:", 1)[0]
+        match = re.search(r"(?ms)^concurrency:\n((?:[ \t]+.*\n|#.*\n|\n)*)", header)
+        self.assertIsNotNone(match, "missing top-level concurrency block")
+        block = match.group(1)
+        self.assertRegex(block, r"(?m)^[ \t]+group:[ \t]+collieglot-release[ \t]*$")
+        self.assertRegex(block, r"(?m)^[ \t]+queue:[ \t]+max[ \t]*$")
+        self.assertNotRegex(block, r"(?m)^[ \t]+cancel-in-progress:[ \t]+true\b")
 
 
 if __name__ == "__main__":

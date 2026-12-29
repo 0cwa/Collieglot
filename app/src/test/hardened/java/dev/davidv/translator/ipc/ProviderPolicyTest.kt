@@ -433,6 +433,47 @@ class ProviderPolicyTest {
     )
   }
 
+  @Test fun resolveUidFailsClosedWhenEarlierAllowlistPinLookupReturnsNull() {
+    val firstPin = "1".repeat(64)
+    val secondPin = BuildConfig.COLLIE_RELEASE_SIGNER_SHA256
+    val allowlist =
+      listOf(
+        TrustedCaller(ProviderTrust.COLLIE_PACKAGE, firstPin),
+        TrustedCaller(ProviderTrust.COLLIE_PACKAGE, secondPin),
+      )
+    val validPkg =
+      InspectedPackage(
+        packageName = ProviderTrust.COLLIE_PACKAGE,
+        applicationPackageName = ProviderTrust.COLLIE_PACKAGE,
+        uid = 2001,
+        enabled = true,
+        installed = true,
+        sharedUserId = null,
+        firstInstallTime = 100L,
+        hasMultipleSigners = false,
+        apkContentsSignerSha256s = listOf(secondPin),
+      )
+
+    // Pin 1 returns null (lookup error) while pin 2 matches; resolveUid must fail closed immediately.
+    assertNull(
+      ProviderTrust.resolveUid(
+        FakePackageInspector(
+          uidPackages = mapOf(2001 to listOf(ProviderTrust.COLLIE_PACKAGE)),
+          packages = mapOf(ProviderTrust.COLLIE_PACKAGE to validPkg),
+          lineage = mapOf(ProviderTrust.COLLIE_PACKAGE to setOf(secondPin)),
+          lookupOutcomes =
+            mapOf(
+              (ProviderTrust.COLLIE_PACKAGE to firstPin) to null,
+              (ProviderTrust.COLLIE_PACKAGE to secondPin) to true,
+            ),
+        ),
+        2001,
+        allowlist,
+        sdkInt = 35,
+      ),
+    )
+  }
+
   @Test fun debugOverridePinWorksInDevelopmentModeAndRejectsUnpinnedCerts() {
     val debugCert = "f".repeat(64)
     val otherCert = "0".repeat(64)

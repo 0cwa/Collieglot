@@ -236,7 +236,8 @@ internal object ProviderTrust {
         } catch (_: RuntimeException) {
           return null
         }
-      if (hasAllowedCert == true) {
+      if (hasAllowedCert == null) return null
+      if (hasAllowedCert) {
         return ProviderCaller(
           uid = expectedUid,
           packageName = packageName,
