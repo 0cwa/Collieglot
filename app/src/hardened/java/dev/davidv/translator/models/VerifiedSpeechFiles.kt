@@ -116,6 +116,15 @@ internal fun interface SpeechByteSource {
   ): InputStream
 }
 
+private class ResumableHttpsSpeechSource(
+  private val https: HttpsModelSource,
+) : SpeechByteSource, ResumableModelSource by https {
+  override fun open(
+    asset: SpeechAsset,
+    deadlineNanos: Long,
+  ): InputStream = https.openUrl(asset.url, deadlineNanos)
+}
+
 /**
  * Enforces pinned SHA-256 verification and private-storage confinement for on-device speech
  * models (`tinyasr`, Silero VAD, `tinylid`) on both download and load.
@@ -126,8 +135,7 @@ internal class VerifiedSpeechFiles(
   private val policy: ModelPolicy,
   private val fs: SpeechFs = AndroidSpeechFs,
   private val sourceFactory: ((() -> Boolean) -> SpeechByteSource) = { cancelled ->
-    val https = HttpsModelSource(cancelled = cancelled, isApprovedOrigin = ::approvedSpeechUrl)
-    SpeechByteSource { asset, deadlineNanos -> https.openUrl(asset.url, deadlineNanos) }
+    ResumableHttpsSpeechSource(HttpsModelSource(cancelled = cancelled, isApprovedOrigin = ::approvedSpeechUrl))
   },
   private val usableSpace: (File) -> Long = { it.usableSpace },
   private val now: () -> Long = System::nanoTime,
@@ -135,6 +143,7 @@ internal class VerifiedSpeechFiles(
 ) {
   private val verifiedDir = File(privateRoot, "verified-speech")
   private val quarantineDir = File(privateRoot, "speech-quarantine")
+  private val downloadStagingDir = File(privateRoot, "speech-download-staging")
   private val lock = Any()
   private val verifiedCache = ConcurrentHashMap<String, VerifiedFileStamp>()
 
@@ -246,26 +255,51 @@ internal class VerifiedSpeechFiles(
     if (!stage.mkdir()) throw IOException("Cannot create speech quarantine directory")
     try {
       val deadline = now() + deadlineMillis(asset.wire.length) * 1_000_000L
-      val wireFile = File(stage, "wire")
       val installedFile = File(stage, "installed")
       val source = sourceFactory(isCancelled)
-      source.open(asset, deadline).use { input ->
-        wireFile.outputStream().use { output ->
-          copyChecked(input, output, asset.wire, deadline, isCancelled) { count ->
-            onProgress(count, asset.wire.length)
+      if (source is ResumableModelSource) {
+        val allowedHashes = policy.approvedSpeech().map { it.wire.sha256 }.toSet()
+        ResumableWireDownloader.prepareStagingRoot(downloadStagingDir, allowedHashes)
+        val staged =
+          ResumableWireDownloader.downloadToVerifiedStaging(
+            stagingRoot = downloadStagingDir,
+            url = asset.url,
+            commitment = asset.wire,
+            source = source,
+            deadlineNanos = deadline,
+            cancelled = { isCancelled() || Thread.currentThread().isInterrupted },
+            now = now,
+            onBytes = { count -> onProgress(count, asset.wire.length) },
+          )
+        staged.file.inputStream().use { raw ->
+          GZIPInputStream(raw, 65536).use { decoded ->
+            installedFile.outputStream().use { output ->
+              copyChecked(decoded, output, asset.installed, deadline, isCancelled)
+              output.fd.sync()
+            }
           }
-          output.fd.sync()
         }
-      }
-      wireFile.inputStream().use { raw ->
-        GZIPInputStream(raw, 65536).use { decoded ->
-          installedFile.outputStream().use { output ->
-            copyChecked(decoded, output, asset.installed, deadline, isCancelled)
+        staged.deleteStaging()
+      } else {
+        val wireFile = File(stage, "wire")
+        source.open(asset, deadline).use { input ->
+          wireFile.outputStream().use { output ->
+            copyChecked(input, output, asset.wire, deadline, isCancelled) { count ->
+              onProgress(count, asset.wire.length)
+            }
             output.fd.sync()
           }
         }
+        wireFile.inputStream().use { raw ->
+          GZIPInputStream(raw, 65536).use { decoded ->
+            installedFile.outputStream().use { output ->
+              copyChecked(decoded, output, asset.installed, deadline, isCancelled)
+              output.fd.sync()
+            }
+          }
+        }
+        if (!wireFile.delete()) throw IOException("Cannot remove verified speech wire file")
       }
-      if (!wireFile.delete()) throw IOException("Cannot remove verified speech wire file")
       synchronized(lock) {
         ensureSpeechDir(verifiedDir)
         fs.atomicMove(installedFile, backing)

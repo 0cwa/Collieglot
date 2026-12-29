@@ -127,6 +127,15 @@ class CheckApkManifestTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "BubbleActivity"):
             check_apk.check_manifest(manifest)
 
+    def test_model_download_service_must_not_be_exported(self):
+        manifest = make_valid_manifest()
+        app = manifest.find("application")
+        for node in app.findall("service"):
+            if node.get(ANDROID + "name") == "dev.davidv.translator.models.ModelDownloadService":
+                node.set(ANDROID + "exported", "true")
+        with self.assertRaisesRegex(SystemExit, "ModelDownloadService"):
+            check_apk.check_manifest(manifest)
+
     def test_record_audio_permission_allowed(self):
         manifest = make_valid_manifest()
         ElementTree.SubElement(
