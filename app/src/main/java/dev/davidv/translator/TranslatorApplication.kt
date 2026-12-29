@@ -139,7 +139,7 @@ open class TranslatorApplication : Application() {
         .map { foregroundDownloads(it) != null }
         .distinctUntilChanged()
         .filter { it }
-        .collect { DownloadService.start(this@TranslatorApplication) }
+        .collect { hook.startDownloadForeground { DownloadService.start(this@TranslatorApplication) } }
     }
   }
 }

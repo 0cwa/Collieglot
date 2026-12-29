@@ -7,6 +7,8 @@ import android.system.Os
 import android.system.OsConstants
 import java.io.Closeable
 import java.io.File
+import java.io.FileDescriptor
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -145,7 +147,12 @@ internal object ResumableWireDownloader {
     val partFile = File(stagingRoot, "wire-${commitment.sha256}.part")
     val metaFile = File(stagingRoot, "wire-${commitment.sha256}.meta")
     if (!partFile.exists() || !partFile.isFile || partFile.absoluteFile != partFile.canonicalFile) return 0L
-    val meta = readValidator(metaFile)
+    val meta =
+      try {
+        readValidator(metaFile)
+      } catch (_: IOException) {
+        return 0L
+      }
     if (meta != null && meta.url != expectedUrl) return 0L
     val length = partFile.length()
     return if (length in 1L..commitment.length) length else 0L
@@ -168,7 +175,6 @@ internal object ResumableWireDownloader {
     val partFile = File(stagingRoot, "wire-${commitment.sha256}.part")
     val metaFile = File(stagingRoot, "wire-${commitment.sha256}.meta")
     ensureRegularOrMissing(partFile)
-    ensureRegularOrMissing(metaFile)
 
     var meta = readValidator(metaFile)
     if (meta != null && meta.url != url) {
@@ -365,7 +371,9 @@ internal object ResumableWireDownloader {
 
   private fun ensureRegularOrMissing(file: File) {
     if (!file.exists()) {
-      if (file.absoluteFile != file.canonicalFile) {
+      // canonicalFile does not resolve a dangling symlink, but the directory still lists it.
+      val listed = file.parentFile?.list()?.contains(file.name) == true
+      if (listed || file.absoluteFile != file.canonicalFile) {
         throw IOException("unsafe download staging symlink")
       }
       return
@@ -395,13 +403,19 @@ internal object ResumableWireDownloader {
     }
   }
 
+  /** Returns null for missing or unreadable metadata; throws if its path is unsafe, without following it. */
   private fun readValidator(metaFile: File): DownloadValidator? {
-    if (!metaFile.exists() || !metaFile.isFile || metaFile.length() > MAX_META_FILE_BYTES) return null
+    ensureSafeMetaPath(metaFile)
+    if (!metaFile.exists() || metaFile.length() > MAX_META_FILE_BYTES) return null
     val lines =
-      try {
-        metaFile.readLines(Charsets.UTF_8)
-      } catch (_: IOException) {
-        return null
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        readNoFollowAndroid(metaFile)?.lines() ?: return null
+      } else {
+        try {
+          metaFile.readLines(Charsets.UTF_8)
+        } catch (_: IOException) {
+          return null
+        }
       }
     var url: String? = null
     var etag: String? = null
@@ -420,15 +434,53 @@ internal object ResumableWireDownloader {
     return url?.takeIf { it.isNotEmpty() }?.let { DownloadValidator(it, etag, lastModified) }
   }
 
-  internal fun writeValidator(
-    metaFile: File,
-    validator: DownloadValidator,
-  ) {
+  private fun ensureSafeMetaPath(metaFile: File) {
     val parent = metaFile.parentFile ?: throw IOException("missing staging directory")
     if (!parent.isDirectory || parent.absoluteFile != parent.canonicalFile) {
       throw IOException("unsafe download staging directory")
     }
     ensureRegularOrMissing(metaFile)
+  }
+
+  private fun readNoFollowAndroid(metaFile: File): String? {
+    val fd =
+      try {
+        Os.open(
+          metaFile.absolutePath,
+          OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or OsConstants.O_NONBLOCK or O_CLOEXEC_COMPAT,
+          0,
+        )
+      } catch (error: ErrnoException) {
+        if (error.errno == OsConstants.ELOOP) throw IOException("unsafe download staging symlink", error)
+        return null
+      }
+    return try {
+      val stat = Os.fstat(fd)
+      if (!OsConstants.S_ISREG(stat.st_mode)) throw IOException("unsafe download staging entry")
+      if (stat.st_size > MAX_META_FILE_BYTES) null else readUtf8OrNull(fd)
+    } catch (_: ErrnoException) {
+      null
+    } finally {
+      try {
+        Os.close(fd)
+      } catch (_: ErrnoException) {
+        // Read-only descriptor: nothing to flush or roll back.
+      }
+    }
+  }
+
+  private fun readUtf8OrNull(fd: FileDescriptor): String? =
+    try {
+      FileInputStream(fd).use { it.readBytes().toString(Charsets.UTF_8) }
+    } catch (_: IOException) {
+      null
+    }
+
+  internal fun writeValidator(
+    metaFile: File,
+    validator: DownloadValidator,
+  ) {
+    ensureSafeMetaPath(metaFile)
     val lines =
       buildList {
         add("url=${validator.url}")
@@ -436,7 +488,7 @@ internal object ResumableWireDownloader {
         sanitizeLastModified(validator.lastModified)?.let { add("last-modified=$it") }
       }
     val payload = lines.joinToString("\n").toByteArray(Charsets.UTF_8)
-    val temp = File(parent, ".${metaFile.name}.${UUID.randomUUID()}.tmp")
+    val temp = File(metaFile.parentFile, ".${metaFile.name}.${UUID.randomUUID()}.tmp")
     var moved = false
     try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {

@@ -1,8 +1,14 @@
 // Copyright (C) 2026 Collieglot contributors. GPL-3.0-or-later.
 package dev.davidv.translator.models
 
+import dev.davidv.translator.DownloadId
+import dev.davidv.translator.DownloadStatus
+import dev.davidv.translator.SupportKind
 import dev.davidv.translator.TranslationPackFileSpec
 import dev.davidv.translator.TranslationPackSpec
+import dev.davidv.translator.VerifiedTranslationHook
+import dev.davidv.translator.foregroundDownloads
+import dev.davidv.translator.startDownloadForeground
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -24,12 +30,13 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 private class RecordingServiceHost(
   private val onStartForeground: (() -> Unit)? = null,
 ) : ModelDownloadServiceHost {
   val foregroundStarts = mutableListOf<ModelDownloadState.Running?>()
-  val notificationUpdates = mutableListOf<ModelDownloadState.Running>()
+  val notificationUpdates = mutableListOf<ModelDownloadState.Running?>()
   val stopCalls = mutableListOf<Int?>()
   val stopSelfOnlyCalls = mutableListOf<Int?>()
 
@@ -38,7 +45,7 @@ private class RecordingServiceHost(
     foregroundStarts.add(running)
   }
 
-  override fun updateNotification(running: ModelDownloadState.Running) {
+  override fun updateNotification(running: ModelDownloadState.Running?) {
     notificationUpdates.add(running)
   }
 
@@ -473,6 +480,181 @@ class ModelDownloadServiceTest {
     val retry = coordinator.reserve("de", "German", listOf("pack-de"), 300L)
     assertNotNull(retry)
     coordinator.abortReservation(retry!!.requestId)
+  }
+
+  @Test fun manageLanguagesDownloadsUseOneForegroundServiceForTheWholePlan() =
+    runBlocking {
+      val executor = Executors.newSingleThreadExecutor()
+      val coordinator = ModelDownloadCoordinator(executor)
+      val host = RecordingServiceHost()
+      var downloads: Map<DownloadId, DownloadStatus> = emptyMap()
+      val controller =
+        ModelDownloadServiceController(
+          coordinator = coordinator,
+          host = host,
+          pendingDownloads = { foregroundDownloads(downloads) },
+          runDownload = { _, _, _ -> },
+        )
+      var startId = 0
+      var defaultServiceStarts = 0
+      val runner =
+        object : VerifiedDownloadRunner {
+          override suspend fun run(
+            key: String,
+            label: String,
+            packIds: List<String>,
+            totalBytes: Long,
+            isCancelled: () -> Boolean,
+            onProgress: (bytesRead: Long, totalBytes: Long) -> Unit,
+            work: ModelDownloadWork,
+          ) = runCoordinatedDownload(
+            coordinator = coordinator,
+            key = key,
+            label = label,
+            packIds = packIds,
+            totalBytes = totalBytes,
+            isCancelled = isCancelled,
+            onProgress = onProgress,
+            startService = { controller.onStartCommand(ModelDownloadCommand.Start(it), ++startId) },
+            work = work,
+          )
+
+          override fun startForegroundService(): Boolean {
+            controller.onStartCommand(ModelDownloadCommand.KeepForeground, ++startId)
+            return true
+          }
+        }
+      val backend =
+        object : VerifiedStoreBackend {
+          override fun approvedPacks(): List<ModelPack> = emptyList()
+
+          override fun installedPacks(): List<ModelPack> = emptyList()
+
+          override fun activeGenerationDir(pack: ModelPack): File? = null
+
+          override fun downloadAndActivate(
+            pack: ModelPack,
+            isCancelled: () -> Boolean,
+            onProgress: (bytesRead: Long, totalBytes: Long) -> Unit,
+          ) = Unit
+
+          override fun withVerifiedLease(
+            pack: ModelPack,
+            isCancelled: () -> Boolean,
+            block: ((String) -> File) -> Unit,
+          ) = Unit
+
+          override fun removePack(packId: String) = Unit
+
+          override fun notifyModelsChanged() = Unit
+        }
+      val hook: VerifiedTranslationHook =
+        VerifiedCatalogBridge(backend = backend, specsProvider = { emptyMap() }, downloadRunner = runner)
+
+      try {
+        // Builds without a hook, or whose hook has no service, keep the upstream DownloadService.
+        val noHook: VerifiedTranslationHook? = null
+        noHook.startDownloadForeground { defaultServiceStarts++ }
+        VerifiedCatalogBridge(backend = backend, specsProvider = { emptyMap() })
+          .startDownloadForeground { defaultServiceStarts++ }
+        assertEquals(2, defaultServiceStarts)
+
+        // The standard part of the plan is covered without starting DownloadService.
+        downloads = mapOf(DownloadId.Support(SupportKind.ADBLOCK) to DownloadStatus.Running(10L, 100L))
+        hook.startDownloadForeground { defaultServiceStarts++ }
+        assertEquals(2, defaultServiceStarts)
+        assertEquals(listOf<ModelDownloadState.Running?>(null), host.foregroundStarts)
+        assertTrue(host.stopCalls.isEmpty())
+
+        // Consecutive verified packs reuse the service, which stays foreground between them.
+        repeat(2) { index ->
+          runner.run("pack-$index", "Pack $index", listOf("pack-$index"), 100L, { false }, { _, _ -> }) { _, _ -> }
+          assertTrue(coordinator.state.value is ModelDownloadState.Completed)
+          controller.onStateChanged(coordinator.state.value)
+          assertTrue(host.stopCalls.isEmpty())
+          assertNull(host.notificationUpdates.last())
+        }
+
+        // The service stops once nothing is pending, and a late start request does not leave it running.
+        downloads = emptyMap()
+        controller.onStateChanged(coordinator.state.value)
+        assertEquals(listOf<Int?>(startId), host.stopCalls)
+        hook.startDownloadForeground { defaultServiceStarts++ }
+        assertEquals(listOf<Int?>(startId - 1, startId), host.stopCalls)
+
+        // A timeout stops the service at once, even though a stalled download is still pending.
+        downloads = mapOf(DownloadId.Support(SupportKind.ADBLOCK) to DownloadStatus.Running(10L, 100L))
+        hook.startDownloadForeground { defaultServiceStarts++ }
+        controller.onTimeout(startId = startId, fgsType = 1)
+        assertNull(host.stopCalls.last())
+        assertEquals(3, host.stopCalls.size)
+        assertEquals(2, defaultServiceStarts)
+      } finally {
+        executor.shutdownNow()
+      }
+    }
+
+  @Test fun timeoutBetweenFinishedWorkAndSlotReleaseIsTheOnlyTerminalResult() {
+    for (workError in listOf(null, IOException("network error"))) {
+      val executor = Executors.newSingleThreadExecutor()
+      val coordinator = ModelDownloadCoordinator(executor)
+      val host = RecordingServiceHost()
+      val controller = ModelDownloadServiceController(coordinator, host) { _, _, _ -> }
+      val lockField = ModelDownloadCoordinator::class.java.getDeclaredField("lock").apply { isAccessible = true }
+      val lock = checkNotNull(lockField.get(coordinator))
+      val worker = AtomicReference<Thread>()
+      val serviceStarted = CountDownLatch(1)
+      val workEntered = CountDownLatch(1)
+      val allowFinish = CountDownLatch(1)
+
+      try {
+        runBlocking {
+          val waiter =
+            async(Dispatchers.Default) {
+              runCatching {
+                runCoordinatedDownload(
+                  coordinator = coordinator,
+                  key = "es",
+                  label = "Spanish",
+                  packIds = listOf("pack-es"),
+                  totalBytes = 100L,
+                  isCancelled = { false },
+                  onProgress = { _, _ -> },
+                  startService = { request ->
+                    controller.onStartCommand(ModelDownloadCommand.Start(request), startId = 1)
+                    serviceStarted.countDown()
+                  },
+                ) { _, _ ->
+                  worker.set(Thread.currentThread())
+                  workEntered.countDown()
+                  assertTrue(allowFinish.await(5, TimeUnit.SECONDS))
+                  if (workError != null) throw workError
+                }
+              }
+            }
+          assertTrue(serviceStarted.await(5, TimeUnit.SECONDS))
+          assertTrue(workEntered.await(5, TimeUnit.SECONDS))
+
+          // Hold the coordinator lock so the worker finishes its work but cannot release the slot yet.
+          synchronized(lock) {
+            allowFinish.countDown()
+            awaitUntil { worker.get().state == Thread.State.BLOCKED }
+            controller.onTimeout(startId = 1, fgsType = 1)
+          }
+
+          val waiterError = waiter.await().exceptionOrNull()
+          assertTrue("$waiterError", waiterError is CancellationException)
+          assertEquals("model download timed out", waiterError?.message)
+        }
+        val state = coordinator.state.value
+        assertTrue("$state", state is ModelDownloadState.Cancelled && state.timedOut)
+        assertFalse(coordinator.slotBusy.value)
+        assertEquals(listOf<Int?>(null), host.stopCalls)
+      } finally {
+        allowFinish.countDown()
+        executor.shutdownNow()
+      }
+    }
   }
 
   @Test fun verifiedCatalogBridgeRoutesTranslationAndSpeechThroughServiceAndHonorsTimeout() =

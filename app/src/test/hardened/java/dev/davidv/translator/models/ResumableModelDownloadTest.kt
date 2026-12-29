@@ -555,6 +555,78 @@ class ResumableModelDownloadTest {
     }
   }
 
+  @Test fun symlinkedMetadataIsNeverFollowedByExistingBytesOrDownload() {
+    val root = Files.createTempDirectory("resumable-meta-symlink").toFile()
+    val stagingDir = File(root, "staging").apply { mkdirs() }
+    val payload = "meta-symlink".repeat(80).toByteArray()
+    val wire = fixture.gzip(payload)
+    val asset = fixture.policy(wire, payload).resolve("mozilla-base-memory-es-en").assets.first()
+    val partial = wire.copyOf(wire.size / 2)
+    val part = File(stagingDir, "wire-${asset.wire.sha256}.part").apply { writeBytes(partial) }
+    val meta = File(stagingDir, "wire-${asset.wire.sha256}.meta")
+    // The target holds metadata that would be accepted if it were read through the link.
+    val outside = File(root, "outside.meta")
+    val outsideText = "url=${asset.url}\netag=\"outside\""
+
+    try {
+      meta.writeText(outsideText)
+      assertEquals(
+        partial.size.toLong(),
+        ResumableWireDownloader.existingValidBytes(stagingDir, asset.wire, asset.url),
+      )
+      assertTrue(meta.delete())
+      outside.writeText(outsideText)
+
+      for (target in listOf(outside, File(root, "missing.meta"))) {
+        Files.createSymbolicLink(meta.toPath(), target.toPath())
+        assertEquals(0L, ResumableWireDownloader.existingValidBytes(stagingDir, asset.wire, asset.url))
+
+        var requests = 0
+        val source =
+          HttpsModelSource(connect = { uri ->
+            requests++
+            RecordingHttpsConnection(uri.toURL()) { MockHttpResponse(code = 200) }
+          })
+        val error =
+          runCatching {
+            ResumableWireDownloader.downloadToVerifiedStaging(
+              stagingRoot = stagingDir,
+              url = asset.url,
+              commitment = asset.wire,
+              source = source,
+              deadlineNanos = Long.MAX_VALUE,
+              cancelled = { false },
+              now = { 0L },
+            )
+          }.exceptionOrNull()
+        assertTrue(error is IOException)
+        assertEquals(0, requests)
+        assertArrayEquals(partial, part.readBytes())
+        Files.delete(meta.toPath())
+      }
+      assertEquals(outsideText, outside.readText())
+
+      // A dangling .part link must not create its target either.
+      assertTrue(part.delete())
+      val missingPart = File(root, "missing.part")
+      Files.createSymbolicLink(part.toPath(), missingPart.toPath())
+      val source =
+        HttpsModelSource(connect = { uri ->
+          RecordingHttpsConnection(uri.toURL()) {
+            MockHttpResponse(code = 200, streamFactory = { ByteArrayInputStream(wire) })
+          }
+        })
+      val error =
+        runCatching {
+          ResumableWireDownloader.downloadToVerifiedStaging(stagingDir, asset.url, asset.wire, source, Long.MAX_VALUE, { false }, { 0L })
+        }.exceptionOrNull()
+      assertTrue(error is IOException)
+      assertFalse(missingPart.exists())
+    } finally {
+      root.deleteRecursively()
+    }
+  }
+
   @Test fun parserRejectsWeakEtagsAndMalformedContentRanges() {
     assertNull(sanitizeStrongEtag("W/\"weak-tag\""))
     assertNull(sanitizeStrongEtag("unquoted"))

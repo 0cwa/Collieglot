@@ -279,6 +279,9 @@ internal fun interface VerifiedDownloadRunner {
     onProgress: (bytesRead: Long, totalBytes: Long) -> Unit,
     work: ModelDownloadWork,
   )
+
+  /** Starts a foreground service covering every active download; returns false if this runner has none. */
+  fun startForegroundService(): Boolean = false
 }
 
 private object DirectVerifiedDownloadRunner : VerifiedDownloadRunner {
@@ -319,6 +322,11 @@ private class ModelDownloadServiceRunner(
       onProgress = onProgress,
       work = work,
     )
+  }
+
+  override fun startForegroundService(): Boolean {
+    ModelDownloadService.startForDownloads(context)
+    return true
   }
 }
 
@@ -475,6 +483,8 @@ internal class VerifiedCatalogBridge(
     val speech = speechFiles ?: return false
     return speech.isDiskCatalogSpeechApproved(catalogJson)
   }
+
+  override fun startForegroundService(): Boolean = downloadRunner.startForegroundService()
 
   override fun syncCatalog(
     catalogRepository: CatalogRepository,
