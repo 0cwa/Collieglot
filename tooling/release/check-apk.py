@@ -57,6 +57,7 @@ REQUIRED_SERVICES = {
     "dev.davidv.translator.ipc.TranslationProviderService": "true",
     "dev.davidv.translator.screenTranslate.ScreenTranslateService": "false",
     "dev.davidv.translator.DownloadService": "false",
+    "dev.davidv.translator.models.ModelDownloadService": "false",
     "dev.davidv.translator.DocumentTranslationService": "false",
     "dev.davidv.translator.TranslationApiService": "false",
     "dev.davidv.translator.QuickTranslateTileService": "true",

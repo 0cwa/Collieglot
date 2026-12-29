@@ -151,12 +151,17 @@ internal class HardenedModels(context: Context) {
     representation: ModelRepresentation,
     cancelled: () -> Boolean,
     onProgress: ((bytesRead: Long, totalBytes: Long) -> Unit)? = null,
+    resumableStaging: Boolean = false,
   ): QuarantinedPack {
     val pack = policy.resolve(packId)
     val timeout = pack.assets.fold(0L) { total, asset -> total + deadlineMillis(asset.wire.length) }
+    val stagingDir = if (resumableStaging) File(privateRoot, "model-download-staging") else null
     return gate.run(timeout, cancelled) { stopped ->
-      ModelQuarantine(File(privateRoot, "model-quarantine"), stopped)
-        .acquire(policy, packId, source(stopped), representation, onProgress)
+      ModelQuarantine(
+        root = File(privateRoot, "model-quarantine"),
+        cancelled = stopped,
+        stagingRoot = stagingDir,
+      ).acquire(policy, packId, source(stopped), representation, onProgress)
     }
   }
 
@@ -164,7 +169,15 @@ internal class HardenedModels(context: Context) {
     packId: String,
     cancelled: () -> Boolean = { false },
     onProgress: ((bytesRead: Long, totalBytes: Long) -> Unit)? = null,
-  ): QuarantinedPack = acquire(packId, { HttpsModelSource(it) }, ModelRepresentation.WIRE, cancelled, onProgress)
+  ): QuarantinedPack =
+    acquire(
+      packId = packId,
+      source = { HttpsModelSource(it) },
+      representation = ModelRepresentation.WIRE,
+      cancelled = cancelled,
+      onProgress = onProgress,
+      resumableStaging = true,
+    )
 
   /** Files must be locally owned, regular files. The bytes must match the approved wire representation. */
   fun importWire(

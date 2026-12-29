@@ -87,6 +87,8 @@ import dev.davidv.translator.ipc.TranslationProviderService
 import dev.davidv.translator.models.HardenedModels
 import dev.davidv.translator.models.LanguageBundle
 import dev.davidv.translator.models.LanguageInstallState
+import dev.davidv.translator.models.ModelDownloadService
+import dev.davidv.translator.models.ModelDownloadState
 import dev.davidv.translator.models.ModelPack
 import dev.davidv.translator.ui.components.AppCard
 import dev.davidv.translator.ui.screens.AdvancedModeFilterChip
@@ -116,6 +118,7 @@ internal class SetupSelection : ViewModel() {
   val selected = mutableListOf<Uri>()
   var pickerPending = false
   var packId: String? = null
+  var observedDownloadRequestId: Long? = null
 }
 
 private data class ActiveModelDownload(
@@ -183,8 +186,6 @@ class ModelSetupActivity : ComponentActivity() {
   private var recoveredStaging = false
   private val openSignal = CancellationSignal()
   private val attempt = SetupAttempt()
-  private var activeDownloadJob: Job? = null
-  private val userCancelRequested = AtomicBoolean(false)
 
   private var isTargetedMode by mutableStateOf(false)
   private var activePackId by mutableStateOf<String?>(null)
@@ -354,6 +355,58 @@ class ModelSetupActivity : ComponentActivity() {
     }
 
     lifecycleScope.launch {
+      ModelDownloadService.state.collect { state ->
+        when (state) {
+          is ModelDownloadState.Running -> {
+            selection.observedDownloadRequestId = state.requestId
+            activeDownload =
+              ActiveModelDownload(
+                key = state.key,
+                label = state.label,
+                bytesRead = state.bytesRead,
+                totalBytes = state.totalBytes,
+              )
+            if (statusMessage.isBlank()) {
+              statusMessage = getString(R.string.model_setup_downloading)
+            }
+          }
+          is ModelDownloadState.Completed -> {
+            activeDownload = null
+            if (selection.observedDownloadRequestId == state.requestId) {
+              selection.observedDownloadRequestId = null
+              statusMessage = getString(R.string.model_setup_installed)
+              refreshInstalled()
+            }
+          }
+          is ModelDownloadState.Cancelled -> {
+            activeDownload = null
+            if (selection.observedDownloadRequestId == state.requestId) {
+              selection.observedDownloadRequestId = null
+              statusMessage =
+                if (state.timedOut) {
+                  getString(R.string.model_setup_retry)
+                } else {
+                  getString(R.string.model_setup_download_cancelled)
+                }
+              refreshInstalled()
+            }
+          }
+          is ModelDownloadState.Failed -> {
+            activeDownload = null
+            if (selection.observedDownloadRequestId == state.requestId) {
+              selection.observedDownloadRequestId = null
+              statusMessage = getString(R.string.model_setup_retry)
+              refreshInstalled()
+            }
+          }
+          ModelDownloadState.Idle -> {
+            activeDownload = null
+          }
+        }
+      }
+    }
+
+    lifecycleScope.launch {
       busy.collect { active ->
         if (!active && waitingForInstall) {
           waitingForInstall = false
@@ -391,7 +444,6 @@ class ModelSetupActivity : ComponentActivity() {
   }
 
   override fun onDestroy() {
-    activeDownloadJob?.cancel()
     if (!attempt.withdraw()) cleanupFailure.set(true)
     try {
       cancellation.execute { openSignal.cancel() }
@@ -437,8 +489,7 @@ class ModelSetupActivity : ComponentActivity() {
   }
 
   private fun cancelDownload() {
-    userCancelRequested.set(true)
-    activeDownloadJob?.cancel()
+    ModelDownloadService.cancelDownload()
   }
 
   private fun downloadPacks(
@@ -447,14 +498,30 @@ class ModelSetupActivity : ComponentActivity() {
     targetPacks: List<ModelPack>,
   ) {
     if (targetPacks.isEmpty()) return
-    if (!acquire()) {
+    if (busy.value || ModelDownloadService.isActive()) {
       statusMessage = getString(R.string.model_setup_busy)
       return
     }
     clearSelectedFiles()
-    userCancelRequested.set(false)
-    setupEnabled = false
     val totalBytes = targetPacks.sumOf { p -> p.assets.sumOf { it.wire.length } }
+    val requestId =
+      try {
+        ModelDownloadService.startDownload(
+          context = this,
+          key = key,
+          label = label,
+          packIds = targetPacks.map { it.id },
+          totalBytes = totalBytes,
+        )
+      } catch (_: RuntimeException) {
+        statusMessage = getString(R.string.model_setup_retry)
+        return
+      }
+    if (requestId == null) {
+      statusMessage = getString(R.string.model_setup_busy)
+      return
+    }
+    selection.observedDownloadRequestId = requestId
     activeDownload =
       ActiveModelDownload(
         key = key,
@@ -463,51 +530,10 @@ class ModelSetupActivity : ComponentActivity() {
         totalBytes = totalBytes,
       )
     statusMessage = getString(R.string.model_setup_downloading)
-    activeDownloadJob =
-      lifecycleScope.launch {
-        try {
-          val activeJob = coroutineContext[Job]!!
-          withContext(Dispatchers.IO) {
-            val cancelled = { !activeJob.isActive || attempt.isWithdrawn() || userCancelRequested.get() }
-            models.downloadAndActivate(
-              packs = targetPacks,
-              cancelled = cancelled,
-              onProgress = { bytesRead, total ->
-                runOnUiThread {
-                  if (activeDownloadJob === activeJob && activeJob.isActive) {
-                    activeDownload =
-                      ActiveModelDownload(
-                        key = key,
-                        label = label,
-                        bytesRead = bytesRead,
-                        totalBytes = total,
-                      )
-                  }
-                }
-              },
-            )
-          }
-          statusMessage = getString(R.string.model_setup_installed)
-        } catch (cancelled: CancellationException) {
-          if (userCancelRequested.get()) {
-            statusMessage = getString(R.string.model_setup_download_cancelled)
-          } else {
-            throw cancelled
-          }
-        } catch (_: Exception) {
-          statusMessage = getString(R.string.model_setup_retry)
-        } finally {
-          activeDownload = null
-          activeDownloadJob = null
-          release()
-          setupEnabled = true
-          refreshInstalled()
-        }
-      }
   }
 
   private fun removeLanguage(languageTag: String) {
-    if (!acquire()) {
+    if (ModelDownloadService.isActive() || !acquire()) {
       statusMessage = getString(R.string.model_setup_busy)
       return
     }
@@ -532,7 +558,7 @@ class ModelSetupActivity : ComponentActivity() {
   }
 
   private fun removePack(target: ModelPack) {
-    if (!acquire()) {
+    if (ModelDownloadService.isActive() || !acquire()) {
       statusMessage = getString(R.string.model_setup_busy)
       return
     }
@@ -557,7 +583,7 @@ class ModelSetupActivity : ComponentActivity() {
   }
 
   private fun install(target: ModelPack) {
-    if (!acquire()) {
+    if (ModelDownloadService.isActive() || !acquire()) {
       statusMessage = getString(R.string.model_setup_busy)
       return
     }

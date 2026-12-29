@@ -25,6 +25,7 @@ internal enum class ModelRepresentation { WIRE, INSTALLED_LEGACY }
 internal class QuarantinedPack internal constructor(
   val directory: File,
   val pack: ModelPack,
+  private val stagedFiles: List<StagedWireFile> = emptyList(),
   private val remove: (File) -> Boolean = {
     deletePrivateTree(it)
     true
@@ -37,11 +38,27 @@ internal class QuarantinedPack internal constructor(
   }
 
   private var closed = false
+  private var stagingReleased = false
 
   @Synchronized internal fun moveTo(destination: File) {
     check(!closed) { "quarantine already consumed" }
     if (destination.exists() || !directory.renameTo(destination)) throw IOException("cannot transfer quarantine")
     closed = true
+  }
+
+  /** Releases resumable wire staging only after activation durably publishes the pack. */
+  @Synchronized internal fun releaseStagedWireFiles() {
+    if (stagingReleased) return
+    var failure: Throwable? = null
+    for (staged in stagedFiles) {
+      try {
+        staged.deleteStaging()
+      } catch (error: Throwable) {
+        if (failure == null) failure = error else failure.addSuppressed(error)
+      }
+    }
+    stagingReleased = true
+    if (failure != null) throw failure
   }
 
   @Synchronized override fun close() {
@@ -60,6 +77,7 @@ internal class ModelQuarantine(
     deletePrivateTree(it)
     true
   },
+  private val stagingRoot: File? = null,
 ) {
   fun acquire(
     policy: ModelPolicy,
@@ -70,19 +88,39 @@ internal class ModelQuarantine(
   ): QuarantinedPack {
     val pack = policy.resolve(packId)
     QuarantineStartup.prepare(root)
+    val resumableStaging =
+      if (stagingRoot != null && representation == ModelRepresentation.WIRE && source is ResumableModelSource) {
+        val allowedHashes =
+          policy.approvedPacks().flatMap { approved -> approved.assets.map { it.wire.sha256 } }.toSet()
+        ResumableWireDownloader.prepareStagingRoot(stagingRoot, allowedHashes)
+        stagingRoot
+      } else {
+        null
+      }
     val total = pack.assets.fold(0L) { sum, asset -> checkedAdd(sum, checkedAdd(asset.wire.length, asset.installed.length)) }
+    val requiredForTransfer =
+      if (resumableStaging != null) {
+        pack.assets.fold(0L) { sum, asset ->
+          val existing = ResumableWireDownloader.existingValidBytes(resumableStaging, asset.wire, asset.url)
+          val remainingWire = maxOf(0L, asset.wire.length - existing)
+          checkedAdd(sum, checkedAdd(remainingWire, asset.installed.length))
+        }
+      } else {
+        total
+      }
     val totalProgressBytes =
       pack.assets.fold(0L) { sum, asset ->
         checkedAdd(sum, if (representation == ModelRepresentation.INSTALLED_LEGACY) asset.installed.length else asset.wire.length)
       }
     var completedProgressBytes = 0L
     val margin = maxOf(16L * 1024 * 1024, total / 5 + if (total % 5 == 0L) 0 else 1)
-    if (usableSpace(root) < checkedAdd(total, margin)) throw IOException("insufficient private storage")
+    if (usableSpace(root) < checkedAdd(requiredForTransfer, margin)) throw IOException("insufficient private storage")
     var marker: File
     do {
       marker = File(root, "pack-" + java.util.UUID.randomUUID().toString())
     } while (!marker.mkdir() && marker.exists())
     if (!marker.isDirectory) throw IOException("cannot create quarantine")
+    val stagedFiles = mutableListOf<StagedWireFile>()
     try {
       for (asset in pack.assets) {
         checkCancelled()
@@ -99,6 +137,25 @@ internal class ModelQuarantine(
           checkDeadline(deadline)
           continue
         }
+        if (resumableStaging != null && source is ResumableModelSource) {
+          val staged =
+            ResumableWireDownloader.downloadToVerifiedStaging(
+              stagingRoot = resumableStaging,
+              url = asset.url,
+              commitment = asset.wire,
+              source = source,
+              deadlineNanos = deadline,
+              cancelled = { cancelled() || Thread.currentThread().isInterrupted },
+              now = now,
+              onBytes = { count -> onProgress?.invoke(completedProgressBytes + count, totalProgressBytes) },
+            )
+          completedProgressBytes += asset.wire.length
+          checkDeadline(deadline)
+          decodeVerifiedWire(staged.file, File(marker, asset.role), asset, deadline)
+          checkDeadline(deadline)
+          stagedFiles.add(staged)
+          continue
+        }
         val wire = File(marker, asset.role + ".wire")
         source.open(asset, deadline).use { input ->
           wire.outputStream().use { output ->
@@ -109,21 +166,12 @@ internal class ModelQuarantine(
         }
         completedProgressBytes += asset.wire.length
         checkDeadline(deadline)
-        val output = File(marker, asset.role)
-        wire.inputStream().use { input ->
-          val decoded =
-            when (asset.encoding) {
-              "raw" -> input
-              "gzip" -> GZIPInputStream(input, 65536)
-              else -> throw IOException("unsupported encoding")
-            }
-          decoded.use { data -> output.outputStream().use { copyChecked(data, it, asset.installed, deadline) } }
-        }
+        decodeVerifiedWire(wire, File(marker, asset.role), asset, deadline)
         checkDeadline(deadline)
         if (!wire.delete()) throw IOException("cannot remove verified wire")
       }
       checkCancelled()
-      return QuarantinedPack(marker, pack)
+      return QuarantinedPack(marker, pack, stagedFiles = stagedFiles.toList())
     } catch (failure: Throwable) {
       try {
         if (!remove(marker)) throw IOException("cannot remove failed quarantine")
@@ -133,6 +181,23 @@ internal class ModelQuarantine(
         failure.addSuppressed(cleanup)
       }
       throw failure
+    }
+  }
+
+  private fun decodeVerifiedWire(
+    wire: File,
+    output: File,
+    asset: ModelAsset,
+    deadline: Long,
+  ) {
+    wire.inputStream().use { input ->
+      val decoded =
+        when (asset.encoding) {
+          "raw" -> input
+          "gzip" -> GZIPInputStream(input, 65536)
+          else -> throw IOException("unsupported encoding")
+        }
+      decoded.use { data -> output.outputStream().use { copyChecked(data, it, asset.installed, deadline) } }
     }
   }
 
@@ -209,7 +274,7 @@ internal class HttpsModelSource(
   private val cancelled: () -> Boolean = { false },
   private val connect: (URI) -> HttpsURLConnection = { it.toURL().openConnection() as HttpsURLConnection },
   private val isApprovedOrigin: (URI) -> Boolean = ::approvedModelOrigin,
-) : ModelSource {
+) : ResumableModelSource {
   // An instance-local context ignores changes to HttpsURLConnection's global default socket factory.
   private val ssl = SSLContext.getInstance("TLS").apply { init(null, null, null) }.socketFactory
 
@@ -221,7 +286,41 @@ internal class HttpsModelSource(
   internal fun openUrl(
     rawUrl: String,
     deadlineNanos: Long,
-  ): InputStream {
+  ): InputStream =
+    openConnection(
+      rawUrl = rawUrl,
+      offset = 0L,
+      ifRange = null,
+      expectedTotalLength = null,
+      deadlineNanos = deadlineNanos,
+    ).stream
+
+  override fun openRange(
+    url: String,
+    offset: Long,
+    ifRange: String?,
+    expectedTotalLength: Long,
+    deadlineNanos: Long,
+  ): RangeResponse {
+    require(offset >= 0L && expectedTotalLength > 0L && offset < expectedTotalLength) {
+      "invalid range request parameters"
+    }
+    return openConnection(
+      rawUrl = url,
+      offset = offset,
+      ifRange = ifRange,
+      expectedTotalLength = expectedTotalLength,
+      deadlineNanos = deadlineNanos,
+    )
+  }
+
+  private fun openConnection(
+    rawUrl: String,
+    offset: Long,
+    ifRange: String?,
+    expectedTotalLength: Long?,
+    deadlineNanos: Long,
+  ): RangeResponse {
     var uri = URI(rawUrl)
     val origin = uri.rawAuthority
     repeat(4) { redirect ->
@@ -235,65 +334,19 @@ internal class HttpsModelSource(
         connection.connectTimeout = minOf(30_000, remaining)
         connection.readTimeout = minOf(60_000, remaining)
         connection.setRequestProperty("Accept-Encoding", "identity")
+        if (offset > 0L) {
+          connection.setRequestProperty("Range", "bytes=$offset-")
+          if (!ifRange.isNullOrEmpty()) {
+            connection.setRequestProperty("If-Range", ifRange)
+          }
+        }
         val code = connection.responseCode
         remainingMillis(deadlineNanos)
         if (code in 300..399) {
-          if (origin != "storage.googleapis.com") throw IOException("unexpected model mirror redirect")
-          if (redirect == 3) throw IOException("too many redirects")
-          val location = connection.getHeaderField("Location") ?: throw IOException("missing redirect")
-          val target =
-            try {
-              URI(location)
-            } catch (
-              error: java.net.URISyntaxException,
-            ) {
-              throw IOException("invalid redirect", error)
-            }
-          val targetPath = target.rawPath ?: ""
-          if (targetPath.contains('%') || targetPath.split('/').any { it == "." || it == ".." }) {
-            throw IOException("unapproved redirect path")
-          }
-          uri = uri.resolve(target)
+          uri = resolveApprovedRedirect(uri, origin, redirect, connection)
           connection.disconnect()
         } else {
-          if (code != HttpURLConnection.HTTP_OK) throw IOException("HTTP $code")
-          val encoding = connection.getHeaderField("Content-Encoding")
-          if (encoding != null && !encoding.equals("identity", true)) throw IOException("unexpected content encoding")
-          val stream = connection.inputStream
-          return object : InputStream() {
-            override fun read(): Int {
-              val one = ByteArray(1)
-              val n = read(one, 0, 1)
-              return if (n < 0) -1 else one[0].toInt() and 255
-            }
-
-            override fun read(
-              b: ByteArray,
-              off: Int,
-              len: Int,
-            ): Int {
-              if (cancelled()) throw CancellationException("model download cancelled")
-              connection.readTimeout = minOf(60_000, remainingMillis(deadlineNanos))
-              val n = stream.read(b, off, len)
-              remainingMillis(deadlineNanos)
-              return n
-            }
-
-            override fun close() {
-              var failure: Throwable? = null
-              try {
-                stream.close()
-              } catch (error: Throwable) {
-                failure = error
-              }
-              try {
-                connection.disconnect()
-              } catch (error: Throwable) {
-                if (failure == null) failure = error else failure.addSuppressed(error)
-              }
-              if (failure != null) throw failure
-            }
-          }
+          return buildRangeResponse(connection, code, offset, expectedTotalLength, deadlineNanos)
         }
       } catch (failure: Throwable) {
         try {
@@ -305,6 +358,123 @@ internal class HttpsModelSource(
       }
     }
     throw IOException("too many redirects")
+  }
+
+  private fun resolveApprovedRedirect(
+    uri: URI,
+    origin: String?,
+    redirect: Int,
+    connection: HttpsURLConnection,
+  ): URI {
+    if (origin != "storage.googleapis.com") throw IOException("unexpected model mirror redirect")
+    if (redirect == 3) throw IOException("too many redirects")
+    val location = connection.getHeaderField("Location") ?: throw IOException("missing redirect")
+    val target =
+      try {
+        URI(location)
+      } catch (error: java.net.URISyntaxException) {
+        throw IOException("invalid redirect", error)
+      }
+    val targetPath = target.rawPath ?: ""
+    if (targetPath.contains('%') || targetPath.split('/').any { it == "." || it == ".." }) {
+      throw IOException("unapproved redirect path")
+    }
+    return uri.resolve(target)
+  }
+
+  private fun buildRangeResponse(
+    connection: HttpsURLConnection,
+    code: Int,
+    offset: Long,
+    expectedTotalLength: Long?,
+    deadlineNanos: Long,
+  ): RangeResponse {
+    if (code == HTTP_RANGE_NOT_SATISFIABLE) {
+      throw RangeNotSatisfiableException("HTTP 416")
+    }
+    val isPartial =
+      when (code) {
+        HttpURLConnection.HTTP_OK -> false
+        HttpURLConnection.HTTP_PARTIAL -> {
+          if (offset <= 0L || expectedTotalLength == null) {
+            throw IOException("unexpected HTTP 206")
+          }
+          true
+        }
+        else -> throw IOException("HTTP $code")
+      }
+    val encoding = connection.getHeaderField("Content-Encoding")
+    if (encoding != null && !encoding.equals("identity", true)) throw IOException("unexpected content encoding")
+
+    val declaredLength = parseDeclaredContentLength(connection.getHeaderField("Content-Length"))
+    if (isPartial) {
+      val expectedTotal = expectedTotalLength!!
+      val contentRange =
+        parseContentRange(connection.getHeaderField("Content-Range"))
+          ?: throw IOException("missing or invalid Content-Range")
+      if (contentRange.start != offset || contentRange.end != expectedTotal - 1L || contentRange.total != expectedTotal) {
+        throw IOException("mismatched Content-Range: ${contentRange.start}-${contentRange.end}/${contentRange.total}")
+      }
+      val expectedRemaining = expectedTotal - offset
+      if (declaredLength != null && declaredLength != expectedRemaining) {
+        throw IOException("mismatched Content-Length for partial content")
+      }
+    } else if (expectedTotalLength != null && declaredLength != null && declaredLength != expectedTotalLength) {
+      throw IOException("mismatched Content-Length: $declaredLength != $expectedTotalLength")
+    }
+
+    val wrapped = wrapBoundedStream(connection, connection.inputStream, deadlineNanos)
+    return RangeResponse(
+      stream = wrapped,
+      offset = if (isPartial) offset else 0L,
+      isPartial = isPartial,
+      etag = sanitizeStrongEtag(connection.getHeaderField("ETag")),
+      lastModified = sanitizeLastModified(connection.getHeaderField("Last-Modified")),
+    )
+  }
+
+  private fun wrapBoundedStream(
+    connection: HttpsURLConnection,
+    stream: InputStream,
+    deadlineNanos: Long,
+  ): InputStream =
+    object : InputStream() {
+      override fun read(): Int {
+        val one = ByteArray(1)
+        val n = read(one, 0, 1)
+        return if (n < 0) -1 else one[0].toInt() and 255
+      }
+
+      override fun read(
+        b: ByteArray,
+        off: Int,
+        len: Int,
+      ): Int {
+        if (cancelled()) throw CancellationException("model download cancelled")
+        connection.readTimeout = minOf(60_000, remainingMillis(deadlineNanos))
+        val n = stream.read(b, off, len)
+        remainingMillis(deadlineNanos)
+        return n
+      }
+
+      override fun close() {
+        var failure: Throwable? = null
+        try {
+          stream.close()
+        } catch (error: Throwable) {
+          failure = error
+        }
+        try {
+          connection.disconnect()
+        } catch (error: Throwable) {
+          if (failure == null) failure = error else failure.addSuppressed(error)
+        }
+        if (failure != null) throw failure
+      }
+    }
+
+  companion object {
+    private const val HTTP_RANGE_NOT_SATISFIABLE = 416
   }
 }
 

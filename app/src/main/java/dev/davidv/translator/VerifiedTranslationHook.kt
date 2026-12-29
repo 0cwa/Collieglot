@@ -90,4 +90,12 @@ interface VerifiedTranslationHook {
 
   /** Returns true if a cached on-disk catalog's ASR pack closure matches the pinned speech policy. */
   fun isDiskCatalogSpeechApproved(catalogJson: String): Boolean = true
+
+  /** Starts the hook's own foreground service for active downloads; returns false if it has none. */
+  fun startForegroundService(): Boolean = false
+}
+
+/** Runs [startDefaultService] only when no hook service covers downloads, so just one service is ever foreground. */
+internal fun VerifiedTranslationHook?.startDownloadForeground(startDefaultService: () -> Unit) {
+  if (this?.startForegroundService() != true) startDefaultService()
 }
