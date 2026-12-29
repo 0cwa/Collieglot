@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import subprocess
 import sys
 import unicodedata
@@ -12,6 +13,7 @@ from zipfile import ZipFile
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = "org.collieglot.translator"
+COLLIE_PACKAGE = "im.collie.app"
 TRAILBLAZER_PACKAGE = "im.collie.app.trailblazer"
 PROVIDER_ACTIONS = [
     "org.collie.translation.ipc.v1.action.TRANSLATE",
@@ -103,11 +105,30 @@ def is_component_exported(node):
     return node.find("intent-filter") is not None
 
 
+def expected_production_version(root=ROOT, abi="arm64-v8a"):
+    gradle = (root / "app/build.gradle.kts").read_text(encoding="utf-8")
+    name_match = re.search(
+        r'versionName\s*=\s*if\s*\(\s*collieglotProduction\s*\)\s*"([^"]+)"\s*else\b',
+        gradle,
+    )
+    need(name_match is not None, "Missing collieglotProduction versionName in app/build.gradle.kts")
+    code_match = re.search(
+        r'versionCode\s*=\s*if\s*\(\s*collieglotProduction\s*\)\s*(\d+)\s*else\b',
+        gradle,
+    )
+    need(code_match is not None, "Missing collieglotProduction versionCode in app/build.gradle.kts")
+    abi_match = re.search(rf'"{re.escape(abi)}"\s+to\s+(\d+)', gradle)
+    need(abi_match is not None, f"Missing {abi} ABI offset in app/build.gradle.kts")
+    version_code = str(int(code_match.group(1)) * 10 + int(abi_match.group(1)))
+    return name_match.group(1), version_code
+
+
 def check_manifest(manifest, root=ROOT):
+    expected_version_name, expected_version_code = expected_production_version(root)
     need(manifest.get("package") == PACKAGE, "Unexpected package")
-    need(manifest.get(ANDROID + "versionName") == "0.9.0-1", "Unexpected version name")
+    need(manifest.get(ANDROID + "versionName") == expected_version_name, "Unexpected version name")
     version_code = manifest.get(ANDROID + "versionCode")
-    need(version_code == "72", "Unexpected version code")
+    need(version_code == expected_version_code, "Unexpected version code")
     changelog = root / f"fastlane/metadata/android/en-US/changelogs/{version_code}.txt"
     need(changelog.is_file(), f"Missing F-Droid changelog: {changelog.relative_to(root)}")
     changelog_text = changelog.read_text(encoding="utf-8").strip()
@@ -148,6 +169,7 @@ def check_manifest(manifest, root=ROOT):
         for intent in queries.findall("intent")
         for action in intent.findall("action")
     }
+    need(COLLIE_PACKAGE in queried_packages, "Collie package query missing")
     need(TRAILBLAZER_PACKAGE in queried_packages, "TrailBlazer package query missing")
     need(
         {"android.media.action.IMAGE_CAPTURE", "android.speech.action.RECOGNIZE_SPEECH"} <= queried_actions,

@@ -43,7 +43,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.davidv.translator.BuildConfig
 import dev.davidv.translator.R
 import dev.davidv.translator.SettingsManager
 import dev.davidv.translator.TranslatorApplication
@@ -52,19 +51,17 @@ import dev.davidv.translator.ui.theme.TranslatorTheme
 import dev.davidv.translator.ui.theme.appCanvasColor
 import dev.davidv.translator.ui.theme.resolveDarkTheme
 
-private data class ProviderAccessUiState(
-  val appName: String?,
-  val packageName: String?,
+private data class ProviderAccessAppState(
+  val caller: ProviderCaller,
+  val appName: String,
+  val packageName: String,
   val allowed: Boolean,
   val canRevoke: Boolean,
 )
 
 /** Local provider settings surface showing connected apps and any revocable grants. */
 class ProviderAccessActivity : ComponentActivity() {
-  private var caller: ProviderCaller? = null
-  private var uiState by mutableStateOf(
-    ProviderAccessUiState(appName = null, packageName = null, allowed = false, canRevoke = false),
-  )
+  private var uiState by mutableStateOf<List<ProviderAccessAppState>>(emptyList())
 
   override fun onCreate(savedInstanceState: Bundle?) {
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -81,10 +78,10 @@ class ProviderAccessActivity : ComponentActivity() {
         pureBlackDark = settings.pureBlackDark,
       ) {
         ProviderAccessScreen(
-          state = uiState,
+          apps = uiState,
           onBack = ::finish,
-          onRevoke = {
-            caller?.let { TranslationProviderService.revoke(this@ProviderAccessActivity, it) }
+          onRevoke = { target ->
+            TranslationProviderService.revoke(this@ProviderAccessActivity, target)
             refresh()
           },
         )
@@ -98,27 +95,28 @@ class ProviderAccessActivity : ComponentActivity() {
   }
 
   private fun refresh() {
-    val identity =
+    val apps =
       if (ProviderTrust.configured()) {
-        try {
-          val uid = packageManager.getApplicationInfo(BuildConfig.TRANSLATION_CLIENT_PACKAGE, 0).uid
-          ProviderTrust.resolvePackage(this, uid, BuildConfig.TRANSLATION_CLIENT_PACKAGE)
-        } catch (_: Exception) {
-          null
+        ProviderTrust.trustedPackages().mapNotNull { pkg ->
+          val identity =
+            try {
+              val uid = packageManager.getApplicationInfo(pkg, 0).uid
+              ProviderTrust.resolvePackage(this, uid, pkg)
+            } catch (_: Exception) {
+              null
+            } ?: return@mapNotNull null
+          ProviderAccessAppState(
+            caller = identity,
+            appName = resolveClientAppName(identity.packageName),
+            packageName = identity.packageName,
+            allowed = TranslationProviderService.isGranted(this, identity),
+            canRevoke = ProviderAuthorizationPolicy.canRevoke(identity),
+          )
         }
       } else {
-        null
+        emptyList()
       }
-    caller = identity
-    val allowed = identity != null && TranslationProviderService.isGranted(this, identity)
-    val canRevoke = identity != null && ProviderAuthorizationPolicy.canRevoke(identity)
-    uiState =
-      ProviderAccessUiState(
-        appName = identity?.let { resolveClientAppName(it.packageName) },
-        packageName = identity?.packageName,
-        allowed = allowed,
-        canRevoke = canRevoke,
-      )
+    uiState = apps
   }
 
   private fun resolveClientAppName(packageName: String): String =
@@ -131,9 +129,9 @@ class ProviderAccessActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProviderAccessScreen(
-  state: ProviderAccessUiState,
+  apps: List<ProviderAccessAppState>,
   onBack: () -> Unit,
-  onRevoke: () -> Unit,
+  onRevoke: (ProviderCaller) -> Unit,
 ) {
   Scaffold(
     containerColor = appCanvasColor(),
@@ -169,92 +167,94 @@ private fun ProviderAccessScreen(
           .padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      if (state.appName != null && state.packageName != null) {
-        AppCard(modifier = Modifier.fillMaxWidth()) {
-          Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
+      if (apps.isNotEmpty()) {
+        apps.forEach { state ->
+          AppCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+              modifier = Modifier.padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-              Text(
-                text = state.appName,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f).padding(end = 8.dp),
-              )
-              Surface(
-                shape = RoundedCornerShape(8.dp),
-                color =
-                  if (state.allowed) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                  } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                  },
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
               ) {
                 Text(
-                  text =
-                    stringResource(
-                      if (state.allowed) R.string.provider_status_allowed else R.string.provider_status_not_allowed,
-                    ),
-                  style = MaterialTheme.typography.labelMedium,
+                  text = state.appName,
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
+                Surface(
+                  shape = RoundedCornerShape(8.dp),
                   color =
                     if (state.allowed) {
-                      MaterialTheme.colorScheme.onSecondaryContainer
+                      MaterialTheme.colorScheme.secondaryContainer
                     } else {
-                      MaterialTheme.colorScheme.onSurfaceVariant
+                      MaterialTheme.colorScheme.surfaceContainerHigh
                     },
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                )
-              }
-            }
-
-            Text(
-              text = stringResource(R.string.provider_verified_package, state.packageName),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Text(
-              text =
-                stringResource(
-                  if (state.allowed) R.string.provider_access_granted else R.string.provider_access_not_granted,
-                  state.appName,
-                ),
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            Text(
-              text = stringResource(R.string.provider_access_privacy_note),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            if (state.allowed) {
-              if (state.canRevoke) {
-                OutlinedButton(
-                  onClick = onRevoke,
-                  modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                  colors =
-                    ButtonDefaults.outlinedButtonColors(
-                      contentColor = MaterialTheme.colorScheme.error,
-                    ),
-                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
                 ) {
-                  Text(text = stringResource(R.string.provider_revoke))
+                  Text(
+                    text =
+                      stringResource(
+                        if (state.allowed) R.string.provider_status_allowed else R.string.provider_status_not_allowed,
+                      ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color =
+                      if (state.allowed) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                      } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                      },
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                  )
                 }
               }
-            } else {
+
               Text(
-                text = stringResource(R.string.provider_access_revoke_hint, state.appName),
+                text = stringResource(R.string.provider_verified_package, state.packageName),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
+
+              Text(
+                text =
+                  stringResource(
+                    if (state.allowed) R.string.provider_access_granted else R.string.provider_access_not_granted,
+                    state.appName,
+                  ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+
+              Text(
+                text = stringResource(R.string.provider_access_privacy_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+
+              if (state.allowed) {
+                if (state.canRevoke) {
+                  OutlinedButton(
+                    onClick = { onRevoke(state.caller) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    colors =
+                      ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                      ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                  ) {
+                    Text(text = stringResource(R.string.provider_revoke))
+                  }
+                }
+              } else {
+                Text(
+                  text = stringResource(R.string.provider_access_revoke_hint, state.appName),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
             }
           }
         }
