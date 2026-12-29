@@ -15,6 +15,8 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import dev.davidv.translator.DownloadId
+import dev.davidv.translator.DownloadStatus
 import dev.davidv.translator.ForegroundDownloads
 import dev.davidv.translator.MainActivity
 import dev.davidv.translator.R
@@ -33,6 +35,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -488,6 +491,10 @@ internal class ModelDownloadServiceController(
   private var lastStartId: Int? = null
   private var foregroundActive = false
   private val ownedRequestIds = linkedSetOf<Long>()
+  private val mutablePendingHolds = MutableStateFlow(0)
+
+  /** Counts how often the service stayed foreground only for pending downloads; each needs a re-check once they drain. */
+  val pendingHolds: StateFlow<Int> = mutablePendingHolds.asStateFlow()
 
   fun onStartCommand(
     command: ModelDownloadCommand,
@@ -574,10 +581,73 @@ internal class ModelDownloadServiceController(
   }
 
   private fun stopForegroundUnlessPending(startId: Int?) {
-    if (foregroundActive && pendingDownloads() != null) return
+    if (foregroundActive && pendingDownloads() != null) {
+      mutablePendingHolds.value++
+      return
+    }
     foregroundActive = false
     host.stopForegroundAndSelf(startId)
   }
+}
+
+/**
+ * Feeds [controller] from the coordinated run and the Manage Languages queue. Only progress is sampled:
+ * run results and the queue draining decide when the service stops, so they must never be skipped.
+ */
+@OptIn(FlowPreview::class)
+internal fun CoroutineScope.launchDownloadObservers(
+  coordinator: ModelDownloadCoordinator,
+  downloads: StateFlow<Map<DownloadId, DownloadStatus>>,
+  controller: ModelDownloadServiceController,
+): Job =
+  launch {
+    launch {
+      coordinator.state
+        .sample(HARDENED_NOTIFICATION_SAMPLE_MS)
+        .distinctUntilChanged()
+        .collect { state ->
+          if (state is ModelDownloadState.Running) {
+            controller.onStateChanged(state)
+          }
+        }
+    }
+    launch {
+      coordinator.state.collect { state ->
+        if (state !is ModelDownloadState.Running) {
+          controller.onStateChanged(state)
+        }
+      }
+    }
+    launch {
+      // Waiting from each hold, instead of watching for empty/non-empty changes, also catches a queue
+      // that fills and drains before this collector gets to run.
+      controller.pendingHolds.collectLatest {
+        downloads.first { foregroundDownloads(it) == null }
+        controller.onStateChanged(coordinator.state.value)
+      }
+    }
+    launch {
+      downloads
+        .sample(HARDENED_NOTIFICATION_SAMPLE_MS)
+        .map(::foregroundDownloads)
+        .distinctUntilChanged()
+        .collect { controller.onStateChanged(coordinator.state.value) }
+    }
+  }
+
+/**
+ * Notification progress in permille, or null while the size is unknown. A Manage Languages plan covers
+ * several coordinated runs, so its own total wins over the progress of whichever pack is running.
+ */
+internal fun downloadNotificationPermille(
+  running: ModelDownloadState.Running?,
+  pending: ForegroundDownloads?,
+): Int? {
+  val plan = pending?.takeIf { it.total > 0L }
+  val done = plan?.done ?: running?.bytesRead ?: 0L
+  val total = plan?.total ?: running?.totalBytes ?: 0L
+  if (total <= 0L) return null
+  return (done * 1000L / total).toInt().coerceIn(0, 1000)
 }
 
 /**
@@ -630,7 +700,6 @@ class ModelDownloadService : Service() {
 
   override fun onBind(intent: Intent?): IBinder? = null
 
-  @OptIn(FlowPreview::class)
   override fun onStartCommand(
     intent: Intent?,
     flags: Int,
@@ -639,33 +708,7 @@ class ModelDownloadService : Service() {
     val command = parseCommand(intent)
     val result = controller.onStartCommand(command, startId)
     if (observerJob == null) {
-      observerJob =
-        scope.launch {
-          launch {
-            coordinator.state
-              .sample(HARDENED_NOTIFICATION_SAMPLE_MS)
-              .distinctUntilChanged()
-              .collect { state ->
-                if (state is ModelDownloadState.Running) {
-                  controller.onStateChanged(state)
-                }
-              }
-          }
-          launch {
-            coordinator.state.collect { state ->
-              if (state !is ModelDownloadState.Running) {
-                controller.onStateChanged(state)
-              }
-            }
-          }
-          launch {
-            downloads.state
-              .sample(HARDENED_NOTIFICATION_SAMPLE_MS)
-              .map(::foregroundDownloads)
-              .distinctUntilChanged()
-              .collect { controller.onStateChanged(coordinator.state.value) }
-          }
-        }
+      observerJob = scope.launchDownloadObservers(coordinator, downloads.state, controller)
     }
     return result
   }
@@ -746,10 +789,8 @@ class ModelDownloadService : Service() {
     // Cancel only reaches the coordinated run, so offer it only while there is one.
     if (running != null) builder.addAction(0, getString(R.string.model_setup_cancel_download), cancelIntent)
 
-    val done = running?.bytesRead ?: pending?.done ?: 0L
-    val total = running?.totalBytes ?: pending?.total ?: 0L
-    if (total <= 0L) return builder.setProgress(0, 0, true).build()
-    val permille = (done * 1000L / total).toInt().coerceIn(0, 1000)
+    val permille =
+      downloadNotificationPermille(running, pending) ?: return builder.setProgress(0, 0, true).build()
     return builder
       .setContentText(getString(R.string.doc_notif_progress_percent, permille / 10))
       .setProgress(1000, permille, false)
