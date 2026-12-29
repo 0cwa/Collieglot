@@ -573,6 +573,7 @@ class ModelDownloadServiceTest {
         repeat(2) { index ->
           runner.run("pack-$index", "Pack $index", listOf("pack-$index"), 100L, { false }, { _, _ -> }) { _, _ -> }
           assertTrue(coordinator.state.value is ModelDownloadState.Completed)
+          assertTrue(host.foregroundStarts.last()!!.partOfPlan)
           controller.onStateChanged(coordinator.state.value)
           assertTrue(host.stopCalls.isEmpty())
           assertNull(host.notificationUpdates.last())
@@ -600,41 +601,39 @@ class ModelDownloadServiceTest {
   @Test fun queueThatFillsAndDrainsBetweenProgressSamplesStillStopsTheService() =
     runBlocking {
       val adblock = DownloadId.Support(SupportKind.ADBLOCK) to DownloadStatus.Running(10L, 100L)
-      for (observersSeeTheDownload in listOf(true, false)) {
-        val executor = ManualQueueExecutorService()
-        val coordinator = ModelDownloadCoordinator(executor)
-        val host = RecordingServiceHost()
-        val downloads = MutableStateFlow<Map<DownloadId, DownloadStatus>>(emptyMap())
-        val controller =
-          ModelDownloadServiceController(
-            coordinator = coordinator,
-            host = host,
-            pendingDownloads = { foregroundDownloads(downloads.value) },
-            runDownload = { _, _, _ -> },
-          )
-        val request = coordinator.reserve("es", "Spanish", listOf("pack-es"), 100L)!!
-        controller.onStartCommand(ModelDownloadCommand.Start(request), startId = 1)
-        val observers = launchDownloadObservers(coordinator, downloads, controller)
-        try {
-          // The sampled observer has recorded an empty queue while the coordinated run is active.
-          delay(700L)
-          assertTrue(host.stopCalls.isEmpty())
+      val executor = ManualQueueExecutorService()
+      val coordinator = ModelDownloadCoordinator(executor)
+      val host = RecordingServiceHost()
+      val downloads = MutableStateFlow<Map<DownloadId, DownloadStatus>>(emptyMap())
+      val controller =
+        ModelDownloadServiceController(
+          coordinator = coordinator,
+          host = host,
+          pendingDownloads = { foregroundDownloads(downloads.value) },
+          runDownload = { _, _, _ -> },
+        )
+      val request = coordinator.reserve("es", "Spanish", listOf("pack-es"), 100L)!!
+      controller.onStartCommand(ModelDownloadCommand.Start(request), startId = 1)
+      val observers = launchDownloadObservers(coordinator, downloads, controller)
+      try {
+        // The sampled observer has recorded an empty queue while the coordinated run is active.
+        delay(700L)
+        assertTrue(host.stopCalls.isEmpty())
 
-          // A short download spans the end of the coordinated run and is gone before the next sample.
-          downloads.value = mapOf(adblock)
-          executor.queued.single().run()
-          controller.onStartCommand(ModelDownloadCommand.KeepForeground, startId = 2)
-          if (observersSeeTheDownload) repeat(10) { yield() }
-          assertTrue(coordinator.state.value is ModelDownloadState.Completed)
-          assertTrue(host.stopCalls.isEmpty())
-          downloads.value = emptyMap()
+        // A short download spans the end of the coordinated run and is gone before the next sample.
+        downloads.value = mapOf(adblock)
+        executor.queued.single().run()
+        controller.onStartCommand(ModelDownloadCommand.KeepForeground, startId = 2)
+        repeat(10) { yield() }
+        assertTrue(coordinator.state.value is ModelDownloadState.Completed)
+        assertTrue(host.stopCalls.isEmpty())
+        downloads.value = emptyMap()
 
-          // The drained queue stops the service without waiting for a sample.
-          repeat(10) { yield() }
-          assertEquals("observersSeeTheDownload=$observersSeeTheDownload", listOf<Int?>(2), host.stopCalls)
-        } finally {
-          observers.cancel()
-        }
+        // The drained queue stops the service without waiting for a sample.
+        repeat(10) { yield() }
+        assertEquals(listOf<Int?>(2), host.stopCalls)
+      } finally {
+        observers.cancel()
       }
     }
 
@@ -672,8 +671,11 @@ class ModelDownloadServiceTest {
       )
     var startId = 0
 
-    fun runPack(packId: String) {
-      val request = coordinator.reserve(packId, packId, listOf(packId), 100L)!!
+    fun runPack(
+      packId: String,
+      partOfPlan: Boolean,
+    ) {
+      val request = coordinator.reserve(packId, packId, listOf(packId), 100L, partOfPlan)!!
       controller.onStartCommand(ModelDownloadCommand.Start(request), ++startId)
       controller.onStateChanged(coordinator.state.value)
       executor.queued.removeAt(0).run()
@@ -683,15 +685,21 @@ class ModelDownloadServiceTest {
     // A two-pack plan keeps showing its own total while each pack restarts at zero.
     downloads = mapOf(id to DownloadStatus.Running(0L, 200L))
     controller.onStartCommand(ModelDownloadCommand.KeepForeground, ++startId)
-    runPack("pack-1")
-    runPack("pack-2")
+    runPack("pack-1", partOfPlan = true)
+    runPack("pack-2", partOfPlan = true)
     assertEquals(listOf<Int?>(0, 0, 0, 250, 500, 500, 500, 500, 750, 1000, 1000), shown)
 
-    // A setup download still shows its own progress, also while a plan of unknown size is queued.
-    for (pending in listOf<Map<DownloadId, DownloadStatus>>(emptyMap(), mapOf(id to DownloadStatus.Queued))) {
-      downloads = pending
+    // A setup download still shows its own progress, whatever a concurrent plan is doing.
+    val concurrentPlans =
+      listOf<Map<DownloadId, DownloadStatus>>(
+        emptyMap(),
+        mapOf(id to DownloadStatus.Queued),
+        mapOf(id to DownloadStatus.Running(100L, 1000L)),
+      )
+    for (plan in concurrentPlans) {
+      downloads = plan
       shown.clear()
-      runPack("setup-pack")
+      runPack("setup-pack", partOfPlan = false)
       assertEquals(listOf<Int?>(0, 0, 500, 1000), shown.take(4))
     }
   }

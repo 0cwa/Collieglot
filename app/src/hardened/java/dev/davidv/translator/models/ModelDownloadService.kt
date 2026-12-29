@@ -64,6 +64,7 @@ internal sealed interface ModelDownloadState {
     val packIds: List<String>,
     val bytesRead: Long,
     val totalBytes: Long,
+    val partOfPlan: Boolean = false,
   ) : ModelDownloadState {
     val fraction: Float
       get() = if (totalBytes > 0L) (bytesRead.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
@@ -95,6 +96,8 @@ internal data class ModelDownloadRequest(
   val label: String,
   val packIds: List<String>,
   val totalBytes: Long,
+  /** True for a pack of a Manage Languages plan, false for a provider setup download. */
+  val partOfPlan: Boolean = false,
 )
 
 internal typealias ModelDownloadWork =
@@ -140,13 +143,14 @@ internal class ModelDownloadCoordinator(
     label: String,
     packIds: List<String>,
     totalBytes: Long,
+    partOfPlan: Boolean = false,
     customWork: ModelDownloadWork? = null,
     onTerminal: ((ModelDownloadState, Throwable?) -> Unit)? = null,
   ): ModelDownloadRequest? {
     if (packIds.isEmpty()) return null
     synchronized(lock) {
       if (activeRun != null) return null
-      val request = ModelDownloadRequest(nextRequestId.incrementAndGet(), key, label, packIds.toList(), totalBytes)
+      val request = ModelDownloadRequest(nextRequestId.incrementAndGet(), key, label, packIds.toList(), totalBytes, partOfPlan)
       activeRun = ActiveRun(request = request, customWork = customWork, onTerminal = onTerminal)
       mutableBusy.value = true
       mutableState.value =
@@ -157,6 +161,7 @@ internal class ModelDownloadCoordinator(
           packIds = request.packIds,
           bytesRead = 0L,
           totalBytes = request.totalBytes,
+          partOfPlan = request.partOfPlan,
         )
       return request
     }
@@ -206,6 +211,7 @@ internal class ModelDownloadCoordinator(
                 packIds = request.packIds,
                 bytesRead = 0L,
                 totalBytes = request.totalBytes,
+                partOfPlan = request.partOfPlan,
               )
             created
           }
@@ -324,6 +330,7 @@ internal class ModelDownloadCoordinator(
                 packIds = run.request.packIds,
                 bytesRead = bytesRead,
                 totalBytes = totalBytes,
+                partOfPlan = run.request.partOfPlan,
               )
           }
         }
@@ -431,6 +438,7 @@ internal suspend fun runCoordinatedDownload(
         label = label,
         packIds = packIds,
         totalBytes = totalBytes,
+        partOfPlan = true,
         customWork = wrappedWork,
         onTerminal = onTerminal,
       )
@@ -637,13 +645,14 @@ internal fun CoroutineScope.launchDownloadObservers(
 
 /**
  * Notification progress in permille, or null while the size is unknown. A Manage Languages plan covers
- * several coordinated runs, so its own total wins over the progress of whichever pack is running.
+ * several coordinated runs, so its own total wins over the progress of whichever pack is running. A
+ * setup download is not part of that plan and always shows its own progress.
  */
 internal fun downloadNotificationPermille(
   running: ModelDownloadState.Running?,
   pending: ForegroundDownloads?,
 ): Int? {
-  val plan = pending?.takeIf { it.total > 0L }
+  val plan = pending?.takeIf { it.total > 0L && running?.partOfPlan != false }
   val done = plan?.done ?: running?.bytesRead ?: 0L
   val total = plan?.total ?: running?.totalBytes ?: 0L
   if (total <= 0L) return null
