@@ -42,8 +42,11 @@ class DottedUnderlineTextView
     context: Context,
     attrs: AttributeSet? = null,
   ) : TextView(context, attrs) {
+    internal val syncState = ResultViewSyncState()
+
     var underlineRanges: List<IntRange> = emptyList()
       set(value) {
+        if (field == value) return
         field = value
         invalidate()
       }
@@ -52,12 +55,14 @@ class DottedUnderlineTextView
     // sees which word the drawer refers to (the drawer no longer repeats it).
     var highlightRange: IntRange? = null
       set(value) {
+        if (field == value) return
         field = value
         invalidate()
       }
 
     var wordHighlightColor: Int = 0
       set(value) {
+        if (field == value) return
         field = value
         invalidate()
       }

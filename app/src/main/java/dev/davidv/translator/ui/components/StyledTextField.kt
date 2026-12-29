@@ -80,7 +80,6 @@ fun StyledTextField(
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
-  val currentText by rememberUpdatedState(text)
   val currentOnValueChange by rememberUpdatedState(onValueChange)
   val actionModeCallback =
     remember(onDictionaryLookup) {
@@ -93,9 +92,12 @@ fun StyledTextField(
   val scope = rememberCoroutineScope()
 
   Box(modifier = modifier.bringIntoViewRequester(bringIntoViewRequester)) {
+    val syncStateHolder = remember { ViewScopedSyncState<EditText, NativeTextSyncState>() }
+
     AndroidView(
       factory = { context ->
         TapWordEditText(context).apply {
+          val syncState = syncStateHolder.reset(this, NativeTextSyncState(text))
           this.contentDescription = context.getString(R.string.a11y_primary_input)
           this.layoutParams =
             ViewGroup.LayoutParams(
@@ -104,18 +106,10 @@ fun StyledTextField(
             )
           this.gravity = Gravity.START
           this.setText(text)
-          this.textSize = fontSize
-          this.setTextColor(textColor)
-          this.setHintTextColor(hintColor)
-          this.hint = placeholder
           this.isEnabled = true
           this.isFocusable = true
           this.isFocusableInTouchMode = true
           this.setTextIsSelectable(true)
-          this.customSelectionActionModeCallback = actionModeCallback
-          this.customInsertionActionModeCallback = actionModeCallback
-          this.wordTapListener = onWordTap
-          this.wordTapMode = wordTapMode
           this.cursorRectListener = { rect ->
             scope.launch { bringIntoViewRequester.bringIntoView(rect.toComposeRect()) }
           }
@@ -133,8 +127,6 @@ fun StyledTextField(
             }
             false
           }
-          focusController?.editText = this
-          actionModeCallback.setTextView(this)
           this.addTextChangedListener(
             object : TextWatcher {
               override fun beforeTextChanged(
@@ -152,26 +144,36 @@ fun StyledTextField(
               ) {}
 
               override fun afterTextChanged(s: Editable?) {
-                val newText = s?.toString() ?: ""
-                if (newText != currentText) {
-                  currentOnValueChange(newText)
-                }
+                syncState.onNativeTextChanged(
+                  readNativeText = { s?.toString().orEmpty() },
+                  onValueChange = currentOnValueChange,
+                )
               }
             },
           )
         }
       },
       update = { editText ->
-        if (editText.text.toString() != text) {
-          editText.setText(text)
-        }
-        editText.textSize = fontSize
-        editText.setTextColor(textColor)
-        editText.setHintTextColor(hintColor)
-        editText.hint = placeholder
-        editText.isEnabled = true
-        editText.isFocusable = true
-        editText.customSelectionActionModeCallback = actionModeCallback
+        val syncState =
+          syncStateHolder.forView(editText) {
+            NativeTextSyncState(editText.text?.toString().orEmpty())
+          }
+        syncState.syncExternalText(text) { editText.setText(it) }
+        syncState.syncProperties(
+          fontSize = fontSize,
+          textColor = textColor,
+          hintColor = hintColor,
+          hint = placeholder,
+          actionModeCallback = actionModeCallback,
+          setFontSize = { editText.textSize = it },
+          setTextColor = { editText.setTextColor(it) },
+          setHintColor = { editText.setHintTextColor(it) },
+          setHint = { editText.hint = it },
+          setActionModeCallback = {
+            editText.customSelectionActionModeCallback = actionModeCallback
+            editText.customInsertionActionModeCallback = actionModeCallback
+          },
+        )
         editText.wordTapListener = onWordTap
         // The setter owns isFocusableInTouchMode / cursor visibility, so leave
         // those to it rather than forcing them back on every recomposition.

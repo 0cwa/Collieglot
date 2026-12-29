@@ -209,32 +209,37 @@ fun TranslationField(
             DottedUnderlineTextView(context).apply {
               this.tag = "output_textview_tag"
               this.contentDescription = context.getString(R.string.a11y_output_textview)
-              this.text = text?.translated ?: ""
-              this.textSize = fontSize
-              this.setTextColor(textColor)
               this.setTextIsSelectable(true)
-              this.customSelectionActionModeCallback = actionModeCallback
-              this.customInsertionActionModeCallback = actionModeCallback
-              this.underlineRanges = underlineRanges
-              this.wordHighlightColor = highlightColor
-              this.highlightRange = highlightRange
-              this.wordTapListener = onWordTap
-              this.wordTapMode = tapMode != OutputTapMode.None
-              actionModeCallback.setTextView(this)
             }
           },
           update = { textView ->
-            textView.text = text?.translated ?: ""
-            textView.textSize = fontSize
-            textView.wordTapListener = onWordTap
-            // Toggle selection off/on before re-applying the selection callback,
-            // since leaving the mode re-enables selection.
-            textView.wordTapMode = tapMode != OutputTapMode.None
-            textView.customSelectionActionModeCallback = actionModeCallback
-            textView.underlineRanges = underlineRanges
-            textView.wordHighlightColor = highlightColor
-            textView.highlightRange = highlightRange
-            actionModeCallback.setTextView(textView)
+            textView.syncState.sync(
+              text = text?.translated ?: "",
+              fontSize = fontSize,
+              textColor = textColor,
+              wordTapMode = tapMode != OutputTapMode.None,
+              actionModeCallback = actionModeCallback,
+              underlineRanges = underlineRanges,
+              wordHighlightColor = highlightColor,
+              highlightRange = highlightRange,
+              setText = { textView.text = it },
+              setFontSize = { textView.textSize = it },
+              setTextColor = { textView.setTextColor(it) },
+              refreshCallbacks = {
+                textView.wordTapListener = onWordTap
+                actionModeCallback.setTextView(textView)
+              },
+              // Toggle selection off/on before re-applying the selection callback,
+              // since leaving the mode re-enables selection.
+              setWordTapMode = { textView.wordTapMode = it },
+              setActionModeCallback = {
+                textView.customSelectionActionModeCallback = actionModeCallback
+                textView.customInsertionActionModeCallback = actionModeCallback
+              },
+              setUnderlineRanges = { textView.underlineRanges = it },
+              setWordHighlightColor = { textView.wordHighlightColor = it },
+              setHighlightRange = { textView.highlightRange = it },
+            )
           },
         )
 
