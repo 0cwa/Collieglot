@@ -38,10 +38,11 @@ internal interface PackageInspector {
 
   fun inspectPackage(packageName: String): InspectedPackage?
 
+  /** Returns null when the platform check is unavailable or fails, so callers fail closed. */
   fun hasSigningCertificate(
     packageName: String,
     certificateSha256Bytes: ByteArray,
-  ): Boolean
+  ): Boolean?
 }
 
 private class AndroidPackageInspector(private val pm: PackageManager) : PackageInspector {
@@ -85,12 +86,12 @@ private class AndroidPackageInspector(private val pm: PackageManager) : PackageI
   override fun hasSigningCertificate(
     packageName: String,
     certificateSha256Bytes: ByteArray,
-  ): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+  ): Boolean? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
     return try {
       pm.hasSigningCertificate(packageName, certificateSha256Bytes, PackageManager.CERT_INPUT_SHA256)
     } catch (_: RuntimeException) {
-      false
+      null
     }
   }
 }
@@ -217,13 +218,25 @@ internal object ProviderTrust {
     val normalizedRevoked = normalizeDigests(revokedSigners)
     if (currentSigner in normalizedRevoked) return null
     for (revoked in normalizedRevoked) {
-      val revokedBytes = hexToBytes(revoked) ?: continue
-      if (inspector.hasSigningCertificate(packageName, revokedBytes)) return null
+      val revokedBytes = hexToBytes(revoked) ?: return null
+      val isRevoked =
+        try {
+          inspector.hasSigningCertificate(packageName, revokedBytes)
+        } catch (_: RuntimeException) {
+          return null
+        }
+      if (isRevoked != false) return null
     }
 
     for (entry in matchingEntries) {
       val certBytes = hexToBytes(entry.signerSha256) ?: continue
-      if (inspector.hasSigningCertificate(packageName, certBytes)) {
+      val hasAllowedCert =
+        try {
+          inspector.hasSigningCertificate(packageName, certBytes)
+        } catch (_: RuntimeException) {
+          return null
+        }
+      if (hasAllowedCert == true) {
         return ProviderCaller(
           uid = expectedUid,
           packageName = packageName,

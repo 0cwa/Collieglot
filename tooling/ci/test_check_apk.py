@@ -2,6 +2,7 @@
 
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
 from xml.etree import ElementTree
 
@@ -13,13 +14,14 @@ SPEC.loader.exec_module(check_apk)
 ANDROID = check_apk.ANDROID
 
 
-def make_valid_manifest():
+def make_valid_manifest(version_name=None, version_code=None):
+    default_name, default_code = check_apk.expected_production_version(ROOT)
     manifest = ElementTree.Element(
         "manifest",
         {
             "package": check_apk.PACKAGE,
-            ANDROID + "versionName": "0.9.0-1",
-            ANDROID + "versionCode": "72",
+            ANDROID + "versionName": version_name or default_name,
+            ANDROID + "versionCode": version_code or default_code,
         },
     )
     ElementTree.SubElement(
@@ -91,6 +93,30 @@ def make_valid_manifest():
 class CheckApkManifestTest(unittest.TestCase):
     def test_valid_manifest_passes(self):
         check_apk.check_manifest(make_valid_manifest())
+
+    def test_derives_expected_version_from_gradle_and_rejects_mismatches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gradle = root / "app/build.gradle.kts"
+            gradle.parent.mkdir(parents=True)
+            gradle.write_text(
+                'val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2)\n'
+                'versionCode = if (collieglotProduction) 9 else 40\n'
+                'versionName = if (collieglotProduction) "1.2.3-4" else "1.2.3"\n',
+                encoding="utf-8",
+            )
+            changelog = root / "fastlane/metadata/android/en-US/changelogs/92.txt"
+            changelog.parent.mkdir(parents=True)
+            changelog.write_text("Collieglot 1.2.3-4 changelog.\n", encoding="utf-8")
+
+            self.assertEqual(check_apk.expected_production_version(root), ("1.2.3-4", "92"))
+            check_apk.check_manifest(make_valid_manifest("1.2.3-4", "92"), root=root)
+
+            with self.assertRaisesRegex(SystemExit, "Unexpected version name"):
+                check_apk.check_manifest(make_valid_manifest("1.2.3-5", "92"), root=root)
+
+            with self.assertRaisesRegex(SystemExit, "Unexpected version code"):
+                check_apk.check_manifest(make_valid_manifest("1.2.3-4", "91"), root=root)
 
     def test_bubble_activity_must_not_be_exported(self):
         manifest = make_valid_manifest()

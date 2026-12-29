@@ -1,5 +1,9 @@
 version: 2
 updates:
+  # Maintainer note: Gradle dependency verification (gradle/verification-metadata.xml)
+  # is enforced for all builds. When reviewing a Gradle Dependabot PR, verify the new
+  # artifact checksums/signatures upstream and update gradle/verification-metadata.xml
+  # (e.g. `./gradlew --write-verification-metadata sha256 help`) before merging.
   - package-ecosystem: "gradle"
     directory: "/"
     schedule:

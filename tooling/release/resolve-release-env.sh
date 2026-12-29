@@ -15,8 +15,6 @@ fi
 
 if [[ -n "${INPUT_RELEASE_TAG:-}" ]]; then
   release_tag="$INPUT_RELEASE_TAG"
-elif [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
-  release_tag="${GITHUB_REF#refs/tags/}"
 else
   release_tag="collieglot-v${gradle_version}"
 fi

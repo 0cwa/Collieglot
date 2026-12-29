@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -132,24 +133,44 @@ class ForkFootprintTests(unittest.TestCase):
         self.assertIn("repository: ${{ github.event.pull_request.base.repo.full_name }}", workflow)
         self.assertIn("ref: ${{ github.event.pull_request.base.sha }}", workflow)
         self.assertIn("persist-credentials: false", workflow)
-        self.assertIn("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", workflow)
-        self.assertIn("actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1", workflow)
+        sha_pin_re = re.compile(
+            r"^\s*(?:-\s*)?uses:\s+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)@[0-9a-f]{40}(?:\s*(?:#.*)?)?$"
+        )
+
+        def pinned_actions(text, filename):
+            uses_lines = [line for line in text.splitlines() if re.match(r"^\s*(?:-\s*)?uses:", line)]
+            self.assertTrue(uses_lines, f"No uses: lines found in {filename}")
+            actions = []
+            for line in uses_lines:
+                match = sha_pin_re.match(line)
+                self.assertIsNotNone(
+                    match,
+                    f"Action in {filename} must be pinned to a full 40-char hex SHA: {line!r}",
+                )
+                actions.append(match.group(1))
+            return actions
+
+        self.assertEqual(
+            sorted(pinned_actions(workflow, "fork-footprint.yml")),
+            ["actions/checkout", "actions/setup-python", "actions/upload-artifact"],
+        )
         self.assertIn("git -c core.hooksPath=/dev/null -c core.fsmonitor=false fetch --no-tags --no-recurse-submodules", workflow)
         self.assertIn("refs/pull/$PR_NUMBER/head", workflow)
         self.assertIn("types: [opened, synchronize, reopened, ready_for_review, edited]", workflow)
         self.assertIn("github.event.changes.base != null", workflow)
         self.assertIn("tooling/ci/fork_footprint.py pr-report --base", workflow)
-        self.assertIn("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9", workflow)
         self.assertIn("name: Fork footprint comment", consumer)
         self.assertIn("workflow_run:", consumer)
-        self.assertIn("actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", consumer)
         self.assertIn("validate-run --event", consumer)
         self.assertIn("report_b64", consumer)
         self.assertIn("tooling/ci/fork_footprint.py post-report", consumer)
         self.assertIn("pull-requests: read", consumer)
         self.assertIn("pull-requests: write", consumer)
         self.assertEqual(consumer.count("persist-credentials: false"), 2)
-        self.assertEqual(consumer.count("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"), 2)
+        self.assertEqual(
+            sorted(pinned_actions(consumer, "fork-footprint-comment.yml")),
+            ["actions/checkout", "actions/checkout", "actions/download-artifact"],
+        )
         privileged = consumer.split("  comment:", 1)[1]
         self.assertNotIn("download-artifact", privileged)
         self.assertNotIn("git fetch", privileged)

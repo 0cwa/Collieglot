@@ -355,6 +355,84 @@ class ProviderPolicyTest {
     )
   }
 
+  @Test fun resolveUidFailsClosedWhenSigningCertificateLookupThrowsOrReturnsNull() {
+    val collieCert = BuildConfig.COLLIE_RELEASE_SIGNER_SHA256
+    val revokedAncestor = "e".repeat(64)
+    val allowlist = ProviderTrust.defaultProductionAllowlist()
+    val validPkg =
+      InspectedPackage(
+        packageName = ProviderTrust.COLLIE_PACKAGE,
+        applicationPackageName = ProviderTrust.COLLIE_PACKAGE,
+        uid = 2001,
+        enabled = true,
+        installed = true,
+        sharedUserId = null,
+        firstInstallTime = 100L,
+        hasMultipleSigners = false,
+        apkContentsSignerSha256s = listOf(collieCert),
+      )
+
+    // Throwing revocation lookup must fail closed instead of falling through to the allowlist.
+    assertNull(
+      ProviderTrust.resolveUid(
+        FakePackageInspector(
+          uidPackages = mapOf(2001 to listOf(ProviderTrust.COLLIE_PACKAGE)),
+          packages = mapOf(ProviderTrust.COLLIE_PACKAGE to validPkg),
+          lineage = mapOf(ProviderTrust.COLLIE_PACKAGE to setOf(collieCert)),
+          throwingLookups = setOf(ProviderTrust.COLLIE_PACKAGE to revokedAncestor),
+        ),
+        2001,
+        allowlist,
+        revokedSigners = setOf(revokedAncestor),
+        sdkInt = 35,
+      ),
+    )
+
+    // Platform lookup error (null return from AndroidPackageInspector) on revocation must also fail closed.
+    assertNull(
+      ProviderTrust.resolveUid(
+        FakePackageInspector(
+          uidPackages = mapOf(2001 to listOf(ProviderTrust.COLLIE_PACKAGE)),
+          packages = mapOf(ProviderTrust.COLLIE_PACKAGE to validPkg),
+          lineage = mapOf(ProviderTrust.COLLIE_PACKAGE to setOf(collieCert)),
+          lookupOutcomes = mapOf((ProviderTrust.COLLIE_PACKAGE to revokedAncestor) to null),
+        ),
+        2001,
+        allowlist,
+        revokedSigners = setOf(revokedAncestor),
+        sdkInt = 35,
+      ),
+    )
+
+    // Throwing or null allowlist lookup must also fail closed.
+    assertNull(
+      ProviderTrust.resolveUid(
+        FakePackageInspector(
+          uidPackages = mapOf(2001 to listOf(ProviderTrust.COLLIE_PACKAGE)),
+          packages = mapOf(ProviderTrust.COLLIE_PACKAGE to validPkg),
+          lineage = mapOf(ProviderTrust.COLLIE_PACKAGE to setOf(collieCert)),
+          throwingLookups = setOf(ProviderTrust.COLLIE_PACKAGE to collieCert),
+        ),
+        2001,
+        allowlist,
+        sdkInt = 35,
+      ),
+    )
+    assertNull(
+      ProviderTrust.resolveUid(
+        FakePackageInspector(
+          uidPackages = mapOf(2001 to listOf(ProviderTrust.COLLIE_PACKAGE)),
+          packages = mapOf(ProviderTrust.COLLIE_PACKAGE to validPkg),
+          lineage = mapOf(ProviderTrust.COLLIE_PACKAGE to setOf(collieCert)),
+          lookupOutcomes = mapOf((ProviderTrust.COLLIE_PACKAGE to collieCert) to null),
+        ),
+        2001,
+        allowlist,
+        sdkInt = 35,
+      ),
+    )
+  }
+
   @Test fun debugOverridePinWorksInDevelopmentModeAndRejectsUnpinnedCerts() {
     val debugCert = "f".repeat(64)
     val otherCert = "0".repeat(64)
@@ -544,6 +622,8 @@ private class FakePackageInspector(
   private val uidPackages: Map<Int, List<String>>,
   private val packages: Map<String, InspectedPackage>,
   private val lineage: Map<String, Set<String>>,
+  private val lookupOutcomes: Map<Pair<String, String>, Boolean?> = emptyMap(),
+  private val throwingLookups: Set<Pair<String, String>> = emptySet(),
 ) : PackageInspector {
   override fun packagesForUid(uid: Int): List<String>? = uidPackages[uid]
 
@@ -552,8 +632,11 @@ private class FakePackageInspector(
   override fun hasSigningCertificate(
     packageName: String,
     certificateSha256Bytes: ByteArray,
-  ): Boolean {
+  ): Boolean? {
     val hex = certificateSha256Bytes.joinToString("") { "%02x".format(it) }
+    val key = packageName to hex
+    if (key in throwingLookups) throw SecurityException("simulated PackageManager lookup failure")
+    if (key in lookupOutcomes) return lookupOutcomes[key]
     return hex in lineage[packageName].orEmpty()
   }
 }

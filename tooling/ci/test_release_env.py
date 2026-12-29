@@ -37,7 +37,7 @@ class ResolveReleaseEnvTest(unittest.TestCase):
             capture_output=True,
         )
 
-    def test_derives_from_gradle_when_no_tag_input_or_ref(self):
+    def test_derives_from_gradle_when_input_empty(self):
         github_env = self.root / "github_env"
         res = self.run_resolve(github_ref="refs/heads/master", github_env=github_env)
         self.assertEqual(res.returncode, 0, res.stderr)
@@ -45,11 +45,13 @@ class ResolveReleaseEnvTest(unittest.TestCase):
         self.assertEqual(res.stdout, expected)
         self.assertEqual(github_env.read_text(encoding="utf-8"), expected)
 
-    def test_derives_from_tag_ref_when_input_empty(self):
-        res = self.run_resolve(github_ref="refs/tags/collieglot-v0.9.0-1")
+    def test_ignores_tag_ref_fallback_and_derives_from_gradle(self):
+        res = self.run_resolve(github_ref="refs/tags/collieglot-v9.9.9")
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn("RELEASE_TAG=collieglot-v0.9.0-1", res.stdout)
-        self.assertIn("APK_NAME=Collieglot-v0.9.0-1-arm64-v8a.apk", res.stdout)
+        self.assertEqual(
+            res.stdout,
+            "RELEASE_TAG=collieglot-v0.9.0-1\nAPK_NAME=Collieglot-v0.9.0-1-arm64-v8a.apk\n",
+        )
 
     def test_accepts_explicit_input_over_branch_ref(self):
         res = self.run_resolve(input_tag="collieglot-v0.9.0-1", github_ref="refs/heads/master")
