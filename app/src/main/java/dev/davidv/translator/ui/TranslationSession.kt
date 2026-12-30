@@ -213,6 +213,7 @@ class TranslationSession(
         val previous = _selection.value
         val next = selectionRules(availability).reconciled(previous)
         if (next == previous) return@collect
+        _output.value = null
         _selection.value = next
         when (next) {
           // A language deletion can leave nothing to translate while a run is in flight.
@@ -226,15 +227,13 @@ class TranslationSession(
     // Owned by the runs so text typed before it finishes cancels it instead of being
     // overwritten by the initial text's late result.
     if (initialText.isNotBlank()) {
-      scope.launch {
+      runs.replace {
         val start = _selection.filterIsInstance<MainSelection.Ready>().first()
-        runs.replace {
-          _translatingSelection.value = true
-          try {
-            translateInitialText(initialText, start)
-          } finally {
-            _translatingSelection.value = false
-          }
+        _translatingSelection.value = true
+        try {
+          translateInitialText(initialText, start)
+        } finally {
+          _translatingSelection.value = false
         }
       }
     }
@@ -301,6 +300,7 @@ class TranslationSession(
     val spoken = MainInput.Text(text)
     val heard = LanguageDetection(language, text.length)
     ocrCache = null
+    _output.value = null
     _input.value = spoken
     if (detection.value?.language != language) {
       detection.value = heard
@@ -328,6 +328,8 @@ class TranslationSession(
   fun clearInput() {
     resetInput(MainInput.Text(""))
   }
+
+  fun cancelPendingTranslation() = runs.cancel()
 
   fun showDocument() {
     resetInput(MainInput.Document)
@@ -376,6 +378,7 @@ class TranslationSession(
     if (current is MainInput.Text && current.text == text) return
     val typed = MainInput.Text(text)
     ocrCache = null
+    _output.value = null
     _input.value = typed
     if (text.isBlank()) {
       detection.value = null
