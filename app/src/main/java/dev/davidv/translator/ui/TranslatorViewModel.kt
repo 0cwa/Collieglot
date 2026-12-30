@@ -196,6 +196,11 @@ class TranslatorViewModel(
   }
 
   fun setModalVisible(visible: Boolean) {
+    // Dismissal starts before the exit animation clears the ViewModel.
+    if (!visible) {
+      dictation.cancel()
+      translation.cancelPendingTranslation()
+    }
     _modalVisible.value = visible
   }
 

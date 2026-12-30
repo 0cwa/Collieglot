@@ -19,6 +19,7 @@ package dev.davidv.translator.ui
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 
 // At most one run at a time. Call it from the scope's thread only.
@@ -38,11 +39,12 @@ internal class TranslationRuns(
     job = scope.launch { block() }
   }
 
-  // For input that keeps changing. A running translation can't be interrupted, so cancelling it on every change
-  // would only throw its result away: it finishes, and of the updates that came meanwhile only the newest runs.
+  // Keep the queue alive but cancel the obsolete update. Native work may still have
+  // to finish, so wait for it to drain before starting just the newest input.
   fun update(block: suspend () -> Unit) {
     if (kind == Kind.Update && job?.isActive == true) {
       newestUpdate = block
+      job?.cancelChildren()
       return
     }
     cancel()
@@ -53,7 +55,7 @@ internal class TranslationRuns(
         while (true) {
           val next = newestUpdate ?: break
           newestUpdate = null
-          next()
+          launch { next() }.join()
         }
       }
   }
